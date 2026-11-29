@@ -5,6 +5,7 @@ import { AudioEngine } from './audio/engine';
 import { CELL } from './render/units';
 import { INTRO_FADE_SECONDS, playVideo } from './ui/intro-video';
 import { AGAIN_FILES, ROUND_SONG, STINGS, StingDirector } from './audio/stings';
+import { lineFor } from './ui/characters';
 import trackUrls from 'virtual:music-tracks';
 import { loadSettings, saveSettings } from './audio/settings';
 import type { Settings } from './audio/settings';
@@ -457,6 +458,11 @@ async function main(): Promise<void> {
     // reads one snapshot per rendered frame (so fast-forward cannot multiply cues)
     // a won round fades out whatever is playing (a sting, or the music), so the next round's song can start
     if (run.state === 'roundEnd' && lastState !== 'roundEnd' && run.outcome === 'victory' && settings.embellishments) engine.stopSting(1.2, true);
+    // and a character has the last word on the round
+    if (run.state === 'roundEnd' && lastState !== 'roundEnd' && run.outcome && settings.embellishments) {
+      const said = lineFor(run.outcome, Math.random() * 100);
+      hud.speak(said.character, said.text, 6);
+    }
     lastState = run.state;
     engine.setRunning(run.state === 'playing' && !document.hidden);
     // the round song is asked for once the engine is running again; it is retried for a couple of seconds if it could not start
@@ -497,6 +503,8 @@ async function main(): Promise<void> {
       void engine.playSting(stingUrl(stingId === 'again' ? (stingDirector.lastFile ?? def.file) : def.file), (seconds) => {
         hud.narrate(def.title, def.caption, seconds);
         if (def.announce) hud.announce(def.announce.heading, reason || def.announce.sub, 4);
+        const said = lineFor(stingId, Math.random() * 100);
+        hud.speak(said.character, said.text, Math.max(6, seconds));
       }).then((ok) => {
         if (!ok) stingDirector.release(stingId);
       });
@@ -512,8 +520,22 @@ async function main(): Promise<void> {
         outcome: run.outcome,
         visibleDeaths: deaths,
         events: frameEvents,
+        enemyCells: rivalCells.reduce((a, b) => a + b, 0),
+        frontCells: player.frontCells.length,
+        season: run.world.season,
+        weather: run.world.weather.kind,
+        weatherIntensity: run.world.weather.intensity,
+        playerStockFull: model.stock.full,
+        playerComponents: new Set([...run.world.components.entries()].filter(([, c]) => c.moldId === PLAYER).map(([id]) => id)),
+        // only food the player can see, so a rival's meal in the fog makes no sound
+        visibleFoodIds: new Set(frameEvents.flatMap((e) => {
+          if (e.type !== 'foodDepleted') return [];
+          const f = run.world.foodSources.find((src) => src.id === e.foodSourceId);
+          return f && player.vision[f.y * run.world.width + f.x] === 2 ? [f.id] : [];
+        })),
       });
       for (const request of requests) engine.play(request);
+      engine.setMusicState(director.music);
     }
 
     // fights you can see: ink splats for each visible death (the screen itself no longer shakes)

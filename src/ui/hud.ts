@@ -28,7 +28,7 @@ export class Hud {
   /** the time (ms) until which a first press of the burst button counts as armed */
   private burstArmedUntil = 0;
   private toastTimer = 0;
-  private readonly cardTimers: Record<'announce' | 'narr', number> = { announce: 0, narr: 0 };
+  private readonly cardTimers: Record<'announce' | 'narr' | 'char', number> = { announce: 0, narr: 0, char: 0 };
   private rivalKey = '';
   private controlKey = '';
   private seasonKey = '';
@@ -87,10 +87,11 @@ export class Hud {
       </button>
       <div class="toast" data-hud="toast" hidden></div>
       <div class="announce" data-hud="announce" hidden><span class="announce-heading" data-hud="announceHeading"></span><span class="announce-sub" data-hud="announceSub"></span></div>
-      <div class="narration" data-hud="narration" hidden><span class="narr-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="narr-body"><span class="narr-title" data-hud="narrTitle"></span><span class="narr-text" data-hud="narrText"></span></span></div>`,
+      <div class="narration" data-hud="narration" hidden><span class="narr-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="narr-body"><span class="narr-title" data-hud="narrTitle"></span><span class="narr-text" data-hud="narrText"></span></span></div>
+      <div class="char-card" data-hud="charCard" hidden><span class="char-badge" data-hud="charBadge" aria-hidden="true"></span><span class="char-body"><span class="char-name" data-hud="charName"></span><span class="char-role" data-hud="charRole"></span><span class="char-line" data-hud="charLine"></span></span></div>`,
     );
     const q = (name: string): HTMLElement => root.querySelector(`[data-hud="${name}"]`) as HTMLElement;
-    for (const k of ['round', 'time', 'season', 'seasonRow', 'nutrients', 'income', 'inflow', 'upkeep', 'upkeepRow', 'growth', 'growthRow', 'fight', 'fightRow', 'dying', 'control', 'controlFill', 'controlRivals', 'controlGoal', 'controlRow', 'controlMeter', 'easing', 'starved', 'unlinked', 'rivals', 'toast', 'narration', 'narrTitle', 'narrText', 'announce', 'announceHeading', 'announceSub', 'mute', 'chip', 'sliderBox', 'zoneNote', 'evolve', 'burstBtn']) this.el[k] = q(k);
+    for (const k of ['round', 'time', 'season', 'seasonRow', 'nutrients', 'income', 'inflow', 'upkeep', 'upkeepRow', 'growth', 'growthRow', 'fight', 'fightRow', 'dying', 'control', 'controlFill', 'controlRivals', 'controlGoal', 'controlRow', 'controlMeter', 'easing', 'starved', 'unlinked', 'rivals', 'toast', 'narration', 'narrTitle', 'narrText', 'announce', 'announceHeading', 'announceSub', 'charCard', 'charBadge', 'charName', 'charRole', 'charLine', 'mute', 'chip', 'sliderBox', 'zoneNote', 'evolve', 'burstBtn']) this.el[k] = q(k);
     this.el.burstBtn!.addEventListener('click', () => this.pressBurst());
     this.el.mute!.addEventListener('click', () => this.actions.onToggleMute());
     this.el.evolve!.addEventListener('click', () => this.actions.onEvolve());
@@ -275,7 +276,7 @@ export class Hud {
     this.toast(reasonText(reason));
   }
 
-  private showCard(card: HTMLElement, key: 'announce' | 'narr', seconds: number, fadeMs: number, restart = false): void {
+  private showCard(card: HTMLElement, key: 'announce' | 'narr' | 'char', seconds: number, fadeMs: number, restart = false): void {
     card.classList.remove('out');
     if (restart) {
       // restart the pop-in animation when a second one comes up
@@ -302,6 +303,16 @@ export class Hud {
     this.el.narrTitle!.textContent = title;
     this.el.narrText!.textContent = text;
     this.showCard(this.el.narration!, 'narr', seconds, 1500);
+  }
+
+  /** a character in the corner panel saying a line at a big moment (an embellishment); the badge stands in for a portrait */
+  speak(who: { name: string; role: string; initials: string; color: string }, line: string, seconds: number): void {
+    this.el.charBadge!.textContent = who.initials;
+    this.el.charBadge!.style.background = who.color;
+    this.el.charName!.textContent = who.name;
+    this.el.charRole!.textContent = who.role;
+    this.el.charLine!.textContent = `“${line}”`;
+    this.showCard(this.el.charCard!, 'char', seconds, 1000, true);
   }
 
   toast(message: string, seconds = 2): void {

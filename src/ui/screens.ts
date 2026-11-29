@@ -82,20 +82,21 @@ export class Screens {
     this.root.querySelector('.docu')?.remove();
     this.root.insertAdjacentHTML('beforeend', `<div class="docu" role="dialog" aria-label="What you are in for">
       <div class="docu-card">
-        <div class="docu-rec"><i></i>REC &middot; A NATURE DOCUMENTARY (SORT OF)</div>
+        <div class="docu-rec"><i></i>REC &middot; A NATURE DOCUMENTARY, APPROVED BY THE MINISTRY OF SPREADING</div>
         <div class="docu-head">
           <span class="docu-name">Mortimer P. Mold</span>
-          <span class="docu-role">Fungus. Aspiring conqueror.</span>
+          <span class="docu-role">Fungus. Patriot. Hero of the Forest Floor.</span>
         </div>
-        <p class="docu-quote">&ldquo;They said a mold couldn't take over a forest floor. I said, watch me. Then I sat there for several days, because that is how mold works.&rdquo;</p>
-        <p class="docu-lead">Here is what you are in for:</p>
+        <p class="docu-quote">&ldquo;They said a mold couldn't take over a forest floor. I said, watch me. Then I sat there for several days, because that is how mold works. Glory is patient. Glory is damp.&rdquo;</p>
+        <p class="docu-lead">Citizen! Your mandatory programme includes:</p>
         <ul class="docu-list">
           <li>A narrator who takes this far, far too seriously</li>
-          <li>A theme song, deployed on cue</li>
-          <li>Dramatic announcements when rivals appear</li>
-          <li>Music that reacts to how it's going. Poorly, if you're losing.</li>
+          <li>A rousing anthem, deployed on cue</li>
+          <li>Commissar Spore, shouting encouragement at the worst moments</li>
+          <li>Announcements of glorious victories, and of losses, which are also victories</li>
+          <li>Music that reacts to how it's going. Patriotically, if you're losing.</li>
         </ul>
-        <button type="button" class="btn" data-docu-close>I accept my fate</button>
+        <button type="button" class="btn" data-docu-close>I pledge my spores</button>
         <p class="docu-fine">(You can switch this off any time in Settings.)</p>
       </div>
     </div>`);
