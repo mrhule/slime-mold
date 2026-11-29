@@ -29,6 +29,8 @@ export const COOP = {
   scanEvery: 0.5,
   /** the hero's dish is this wide, centred in the middle */
   arena: 2800,
+  /** nutrients gained when the commander spends 1 earned tech point */
+  techNutrients: 150,
   /** keep the room code in the URL as ?join= */
   roomParam: 'join',
 } as const;

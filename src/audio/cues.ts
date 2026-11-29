@@ -17,7 +17,9 @@ export type CueName =
   | 'frontLost'
   | 'roundStart'
   | 'roundWin'
-  | 'roundLose';
+  | 'roundLose'
+  | 'thunder'
+  | 'burst';
 
 /** one thing to play; `strength` (0..1) scales volume and pitch */
 export interface CueRequest {
@@ -52,6 +54,8 @@ export const CUE_RULES: Record<CueName, CueRule> = {
   roundStart: { minIntervalMs: 0, maxPerSecond: 1, bypass: true, durationMs: 700 },
   roundWin: { minIntervalMs: 0, maxPerSecond: 1, bypass: true, durationMs: 1100 },
   roundLose: { minIntervalMs: 0, maxPerSecond: 1, bypass: true, durationMs: 1100 },
+  thunder: { minIntervalMs: 300, maxPerSecond: 2, bypass: true, durationMs: 600 },
+  burst: { minIntervalMs: 0, maxPerSecond: 1, bypass: true, durationMs: 900 },
 };
 
 /** about this many sounds may ring at once; extra requests are dropped (A4) */

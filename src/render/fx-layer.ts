@@ -1,7 +1,7 @@
 import { Container, Graphics, Text } from 'pixi.js';
 import { hash2 } from '../sim/noise';
 import { cutCells } from '../sim/index';
-import { collectorCover, fortressCover, poolFactories, reachOf, storeCover, veinCover, workingStoreHouses } from '../sim/index';
+import { buildingCover, poolFactories, workingStoreHouses } from '../sim/index';
 import { cellCenter, drawBuilding, drawGooLink, drawStoreCover, drawStoreDrops, homewardSteps } from './building-layer';
 import type { BuildingType, Mold, World } from '../sim/types';
 import { INK, moldColor } from './palette';
@@ -140,7 +140,7 @@ export class FxLayer {
       if (d.state !== 'warning') continue;
       live.add(d.id);
       const spec = world.balance.foodTypes[d.type];
-      const [x0, y0] = FxLayer.markerPosition(d.cell, world.width);
+      const [x0, y0] = cellCenter(d.cell, world.width);
       const x = x0 + ((spec.w - 1) * CELL) / 2;
       const y = y0 + ((spec.h - 1) * CELL) / 2;
       const secondsLeft = Math.max(0, (d.landTick - world.tick) * 0.05);
@@ -205,7 +205,7 @@ export class FxLayer {
     bursts.sort((a, b) => b.power - a.power || a.cell - b.cell);
     const frame = Math.floor(timeSeconds * 8);
     for (const { cell, power } of bursts.slice(0, 36)) {
-      const [x, y] = FxLayer.markerPosition(cell, world.width);
+      const [x, y] = cellCenter(cell, world.width);
       const outer = 5 + Math.min(11, power * 1.8);
       const points = 8;
       const pts: number[] = [];
@@ -217,11 +217,6 @@ export class FxLayer {
       g.poly(pts, true).fill(0xffd23a).stroke({ width: 2.5, color: INK, join: 'miter' });
       g.circle(x, y, outer * 0.28).fill(0xe0432a);
     }
-  }
-
-  /** world position of a target marker, for hit-testing right-clicks */
-  static markerPosition(cell: number, width: number): [number, number] {
-    return [(cell % width) * CELL + CELL / 2, Math.floor(cell / width) * CELL + CELL / 2];
   }
 
   /**
@@ -238,7 +233,7 @@ export class FxLayer {
       live.add(b.id);
       let entry = this.storeFlows.get(b.id);
       if (!entry || entry.slot !== slot) {
-        const cover = b.type === 'collector' ? collectorCover(world, b.cell) : b.type === 'fortress' ? fortressCover(world, b.cell) : b.type === 'relay' ? veinCover(world, b.cell, reachOf(world, b), 1) : storeCover(world, b.cell);
+        const cover = buildingCover(world, b.type, b.cell);
         entry = { slot, cover, steps: homewardSteps(world.width, cover) };
         this.storeFlows.set(b.id, entry);
       }
@@ -321,7 +316,7 @@ export class FxLayer {
     this.drawCuts(g, world);
     if (player) {
       for (const t of player.targets) {
-        const [x, y] = FxLayer.markerPosition(t.cell, world.width);
+        const [x, y] = cellCenter(t.cell, world.width);
         const tint = STATE_COLOR[t.state] === -1 ? moldColor(player.color) : STATE_COLOR[t.state];
         // dashed trail from the head to the target
         const head = t.path[t.pos] as number;
@@ -349,8 +344,8 @@ export class FxLayer {
       const [gx, gy] = cellCenter(ghost.cell, world.width);
       const color = ghost.ok ? GHOST_OK : GHOST_BAD;
       g.rect(gx - CELL / 2, gy - CELL / 2, CELL, CELL).stroke({ width: 2, color, alpha: 0.9 });
-      if (ghost.type === 'fortress') drawStoreDrops(g, world.width, homewardSteps(world.width, fortressCover(world, ghost.cell)), BOOST_DROP, timeSeconds, BOOST_BOLT);
-      if (ghost.type === 'collector') drawStoreDrops(g, world.width, homewardSteps(world.width, collectorCover(world, ghost.cell)), SUN_DROP, timeSeconds, SUN_CORE);
+      if (ghost.type === 'fortress') drawStoreDrops(g, world.width, homewardSteps(world.width, buildingCover(world, 'fortress', ghost.cell)), BOOST_DROP, timeSeconds, BOOST_BOLT);
+      if (ghost.type === 'collector') drawStoreDrops(g, world.width, homewardSteps(world.width, buildingCover(world, 'collector', ghost.cell)), SUN_DROP, timeSeconds, SUN_CORE);
       if (ghost.type === 'storehouse') {
         // preview which goo pools this factory would speed up
         const range = world.balance.gooFactory.range;
@@ -363,7 +358,7 @@ export class FxLayer {
           if (Math.max(dx, dy) <= range) drawGooLink(g, [gx, gy], src, timeSeconds, false);
         }
       }
-      if (ghost.type === 'storehouse') drawStoreCover(g, world.width, storeCover(world, ghost.cell), world.balance.buildings.storehouse.bonus, color, 0.8);
+      if (ghost.type === 'storehouse') drawStoreCover(g, world.width, buildingCover(world, 'storehouse', ghost.cell), world.balance.buildings.storehouse.bonus, color, 0.8);
       drawBuilding(g, ghost.type, gx, gy, moldColor(player.color), { ghost: color, t: timeSeconds, fill: 0.5 });
     }
     this.pings = this.pings.filter((p) => (p.age += dt) < PING_SECONDS);

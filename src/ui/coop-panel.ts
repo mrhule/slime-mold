@@ -7,7 +7,7 @@ import type { FrontInfo } from '../coop/fronts';
 import { CELL } from '../render/units';
 
 const STATE_TEXT = { solo: 'Co-op', hosting: 'Waiting', linked: 'Linked', dropped: 'Link lost' } as const;
-const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string);
+const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 
 /**
  * The co-op screens: a status pill, the lobby (host or join), and once a hero is linked the hero panel
@@ -129,6 +129,7 @@ export class CoopPanel {
       case 'upgrade': this.hub.buyUpgrade(id); break;
       case 'heal': this.hub.buySupply('heal'); break;
       case 'mana': this.hub.buySupply('mana'); break;
+      case 'tech': this.hub.spendTech(); break;
       case 'deploy': this.hub.deploy(id); break;
       case 'recall': this.hub.recall(); break;
       case 'view': this.viewOpen = true; break;
@@ -222,7 +223,7 @@ export class CoopPanel {
       const bar = (cls: string, v: number, max: number, text: string): string =>
         `<div class="coop-bar ${cls}"><i style="width:${Math.max(0, Math.min(100, (v / max) * 100))}%"></i><span>${text}</span></div>`;
       const heroHtml = hero
-        ? `<p class="coop-status">${d ? `Fighting at ${d.id}` : hero.roaming ? 'Roaming: harvesting nutrients for you' : 'Waiting at base'} <button class="coop-x" data-act="view">Watch live</button></p>${bar('hp', hero.hp, hero.maxHp, `HP ${hero.hp} / ${hero.maxHp}`)}${bar('mana', hero.mana, hero.maxMana, `Mana ${hero.mana} / ${hero.maxMana}`)}
+        ? `<p class="coop-status">${d ? `Fighting at ${esc(d.id)}` : hero.roaming ? 'Roaming: harvesting nutrients for you' : 'Waiting at base'} <button class="coop-x" data-act="view">Watch live</button></p>${bar('hp', hero.hp, hero.maxHp, `HP ${hero.hp} / ${hero.maxHp}`)}${bar('mana', hero.mana, hero.maxMana, `Mana ${hero.mana} / ${hero.maxMana}`)}
            <div class="coop-row">
              <button class="btn" data-act="heal" ${stock < COOP.supply.heal.cost ? 'disabled' : ''}>${COOP.supply.heal.label} · ${COOP.supply.heal.cost}</button>
              <button class="btn" data-act="mana" ${stock < COOP.supply.mana.cost ? 'disabled' : ''}>${COOP.supply.mana.label} · ${COOP.supply.mana.cost}</button>
@@ -234,11 +235,15 @@ export class CoopPanel {
             return `<div class="coop-up" title="${esc(u.blurb)}"><span>${u.icon} ${esc(u.name)} <small>${hub.upgradeLevel(u.id)}/${u.max}</small></span><button class="btn" data-act="upgrade" data-id="${u.id}" ${price === null || stock < price ? 'disabled' : ''}>${price === null ? 'MAX' : price}</button></div>`;
           }).join('')}</div>`
         : '';
+      const techHtml = hub.tech > 0
+        ? `<div class="coop-row"><button class="btn" data-act="tech" title="Convert 1 tech point into ${COOP.techNutrients} nutrients">Spend tech · +${COOP.techNutrients}</button></div>`
+        : '';
       const fronts = hub.fronts.length
         ? hub.fronts.map((f) => this.frontRow(f)).join('')
         : '<p>No front yet: grow your veins until they touch a rival.</p>';
-      html = `<div class="coop-title">Hero · <span class="coop-nut">${stock} nutrients</span></div>
+      html = `<div class="coop-title">Hero · <span class="coop-nut">${stock} nutrients</span>${hub.tech > 0 ? ` · ${hub.tech} tech` : ''}</div>
         ${heroHtml}
+        ${techHtml}
         <button class="coop-x" data-act="toggle-ups">${this.upgradesOpen ? 'Hide upgrades' : 'Upgrades'}</button>${upgrades}
         <div class="coop-title">Fronts</div>${fronts}`;
     }
@@ -264,11 +269,12 @@ export class CoopPanel {
     const mine = hub.deployed?.id === f.id;
     const p = this.pressureOf(f);
     const pool = mine && hub.deployed?.progress ? Math.round(hub.deployed.progress.pool * 100) : 100;
+    const fid = esc(f.id);
     const btn = mine
       ? '<button class="btn" data-act="recall">Recall</button>'
-      : `<button class="btn" data-act="deploy" data-id="${f.id}" ${hub.deployed ? 'disabled' : ''}>Send hero</button>`;
+      : `<button class="btn" data-act="deploy" data-id="${fid}" ${hub.deployed ? 'disabled' : ''}>Send hero</button>`;
     return `<div class="coop-front ${p >= COOP.dangerPressure ? 'danger' : ''}">
-      <span class="coop-fid">${mine ? '🦸 ' : ''}${f.id}</span>
+      <span class="coop-fid">${mine ? '🦸 ' : ''}${fid}</span>
       <div class="coop-meter" title="Pressure ${Math.round(p * 100)}%: right is the rival's side"><i style="width:${Math.round(p * 100)}%"></i><b style="width:${pool}%"></b></div>
       ${btn}</div>`;
   }
@@ -385,10 +391,11 @@ export class CoopPanel {
     const strike = q('strike') as HTMLButtonElement;
     strike.textContent = cd > 0 ? `Strike ${Math.ceil(cd)}s` : `Strike · ${COOP.strike.cost}`;
     strike.disabled = cd > 0 || stock < COOP.strike.cost;
+    const atCap = (hub.arena?.defenses.length ?? 0) >= COOP.defense.max;
     (q('wall') as HTMLButtonElement).textContent = `Wall · ${COOP.defense.wallCost}`;
     (q('turret') as HTMLButtonElement).textContent = `Turret · ${COOP.defense.turretCost}`;
-    (q('wall') as HTMLButtonElement).disabled = stock < COOP.defense.wallCost;
-    (q('turret') as HTMLButtonElement).disabled = stock < COOP.defense.turretCost;
+    (q('wall') as HTMLButtonElement).disabled = atCap || stock < COOP.defense.wallCost;
+    (q('turret') as HTMLButtonElement).disabled = atCap || stock < COOP.defense.turretCost;
     for (const b of Array.from(this.arena.querySelectorAll<HTMLElement>('[data-tool]'))) b.classList.toggle('on', b.dataset.tool === this.tool);
     q('title').textContent = hub.arena?.front ? `Live view · ${hub.arena.front}` : 'Live view · roaming';
     q('zoom').textContent = this.follow ? 'Whole dish' : 'Follow hero';
@@ -409,8 +416,9 @@ export class CoopPanel {
               const mine = hub.deployed?.id === f.id;
               const p = this.pressureOf(f);
               const pool = mine && hub.deployed?.progress ? Math.round(hub.deployed.progress.pool * 100) : 100;
-              return `<div class="coop-marker ${p >= COOP.dangerPressure ? 'danger' : ''} ${mine ? 'mine' : ''}" data-front="${f.id}" data-act="${mine ? 'view' : hub.deployed ? '' : 'deploy'}" data-id="${f.id}" title="${f.id}: pressure ${Math.round(p * 100)}%. Click to ${mine ? 'watch the hero live' : 'send the hero'}">
-                <span class="coop-mhead">${mine ? '🦸' : '⚔'} ${f.id}</span>
+              const fid = esc(f.id);
+              return `<div class="coop-marker ${p >= COOP.dangerPressure ? 'danger' : ''} ${mine ? 'mine' : ''}" data-front="${fid}" data-act="${mine ? 'view' : hub.deployed ? '' : 'deploy'}" data-id="${fid}" title="${fid}: pressure ${Math.round(p * 100)}%. Click to ${mine ? 'watch the hero live' : 'send the hero'}">
+                <span class="coop-mhead">${mine ? '🦸' : '⚔'} ${fid}</span>
                 <span class="coop-meter"><i style="width:${Math.round(p * 100)}%"></i><b style="width:${pool}%"></b></span></div>`;
             })
             .join('')

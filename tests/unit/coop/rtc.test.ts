@@ -18,9 +18,20 @@ describe('pairing blocks', () => {
   });
 
   it('reject anything else with a readable error', async () => {
-    for (const bad of ['', 'hello', 'SM1.', 'SM1.!!!', 'SM1.AAAA', 'SM2.abcd']) {
+    for (const bad of ['', 'hello', 'SM1.', 'SM1.!!!', 'SM1.AAAA', 'SM2.abcd', 'SM1.' + 'A'.repeat(20_000)]) {
       await expect(unpack(bad)).rejects.toThrow(/not valid/);
     }
+    // deflate bomb (> MAX_PAIR_BYTES when decompressed)
+    const big = new Uint8Array(100_000).fill(65);
+    const cs = new CompressionStream('deflate-raw');
+    const w = cs.writable.getWriter();
+    void w.write(big).then(() => w.close());
+    const compressed = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+    let bin = '';
+    for (const b of compressed) bin += String.fromCharCode(b);
+    const bomb = 'SM1.' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    await expect(unpack(bomb)).rejects.toThrow(/not valid/);
+
     const wrong = await pack({ v: 1, desc: { type: 'answer', sdp: 'x' } });
     expect((await unpack(wrong)).desc.type).toBe('answer');
   });

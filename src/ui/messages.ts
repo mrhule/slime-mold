@@ -15,15 +15,11 @@ export const REASONS: Record<string, string> = {
   'no-building': 'No building there!',
   locked: 'Evolve to unlock that!',
   'max-tier': 'Fully evolved!',
-  'not-upgradable': "Only factories can be upgraded!",
+  'not-upgradable': 'Only factories and relays can be upgraded!',
   'max-level': 'Already fully upgraded!',
   'no-food-nearby': 'Build next to big food!',
   'food-too-small': 'That food is too small!',
   'already-harvested': 'Already harvesting that!',
-  'not-fertile': 'Pools need fertile ground!',
-  'not-your-building': 'That is not your building!',
-  'not-a-farm': 'Only pools have an output dial!',
-  'bad-level': 'That output level is not allowed!',
   'burst-locked': 'The spore burst is not ready yet!',
   'burst-used': 'The spore burst is already spent!',
   'burst-cost': 'Not enough nutrients for a burst!',
@@ -38,3 +34,8 @@ export const FOOD_NAMES: Record<string, string> = {
 };
 
 export const reasonText = (reason: string): string => REASONS[reason] ?? reason;
+
+export const fmtTime = (seconds: number): string => {
+  const s = Math.floor(seconds);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};

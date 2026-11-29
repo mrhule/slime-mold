@@ -174,6 +174,18 @@ export const recipes: Record<CueName, Recipe> = {
   roundLose(ctx, bus, _strength, when) {
     for (const [i, f] of [392, 311, 262, 196].entries()) tone(ctx, bus, { type: 'sawtooth', freq: f, start: when + i * 0.18, dur: 0.4, gain: 0.12, lowpass: 900 });
   },
+  // a sharp crack followed by a low rolling rumble
+  thunder(ctx, bus, _strength, when) {
+    burst(ctx, bus, { start: when, dur: 0.14, gain: 0.28, filter: 'highpass', freq: 1400 });
+    burst(ctx, bus, { start: when + 0.05, dur: 0.55, gain: 0.3, filter: 'lowpass', freq: 380, freqEnd: 90, q: 1.2 });
+    tone(ctx, bus, { type: 'sine', freq: 95, freqEnd: 36, start: when, dur: 0.45, gain: 0.32, attack: 0.005 });
+  },
+  // a deep pop and rising shimmer as spores scatter across the map
+  burst(ctx, bus, _strength, when) {
+    tone(ctx, bus, { type: 'sine', freq: 110, freqEnd: 42, start: when, dur: 0.28, gain: 0.36, attack: 0.003 });
+    burst(ctx, bus, { start: when + 0.03, dur: 0.45, gain: 0.18, filter: 'bandpass', freq: 600, freqEnd: 2800, q: 1.5 });
+    for (const [i, f] of [523, 659, 784, 1047].entries()) tone(ctx, bus, { type: 'triangle', freq: f, start: when + 0.08 + i * 0.08, dur: 0.35, gain: 0.13 });
+  },
 };
 
 /** play one cue on `bus` at audio-clock time `when` */

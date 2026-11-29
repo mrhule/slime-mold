@@ -1,4 +1,4 @@
-import { capOf, countBuildings } from './buildings';
+import { capOf, countBuildings, storedNutrients } from './buildings';
 import { poolCounts, poolIncome } from './food';
 import { burstStatus } from './bloom';
 import { mapControl, winThreshold } from './round';
@@ -8,11 +8,7 @@ import { moldOf } from './world';
 import { TICK_DT } from './types';
 import type { BuildOption, BuildingType, HudModel, MoldId, World } from './types';
 
-export function storedNutrients(world: World, moldId: MoldId): number {
-  let sum = 0;
-  for (const c of world.components.values()) if (c.moldId === moldId) sum += c.pool;
-  return sum;
-}
+export { storedNutrients };
 
 /** stored nutrients against the caps of a mold's pieces, and whether any piece is full */
 export function stockOf(world: World, moldId: MoldId): { total: number; cap: number; full: boolean } {
@@ -52,23 +48,24 @@ function buildOptions(world: World, moldId: MoldId): BuildOption[] {
 
 export function readHud(world: World, moldId: MoldId): HudModel {
   const mold = moldOf(world, moldId);
+  const stock = stockOf(world, moldId);
   return {
     round: world.roundNumber,
-    storedNutrients: storedNutrients(world, moldId),
+    storedNutrients: stock.total,
     netIncome: mold.netIncome,
     flow: { ...mold.flow },
     starving: [...world.components.values()].some((c) => c.moldId === moldId && c.unpaid),
     allocation: mold.allocation,
     zones: { exploreMax: world.balance.allocationZones.exploreMax, warMin: world.balance.allocationZones.warMin },
     mapControl: mapControl(world, moldId),
-    climate: { season: world.season, weather: world.weather.kind, secondsLeft: seasonStatus(world).secondsLeft, effects: { ...world.climate } },
+    climate: { season: world.season, weather: world.weather.kind, intensity: world.weather.intensity, secondsLeft: seasonStatus(world).secondsLeft, effects: { ...world.climate } },
     winControl: winThreshold(world),
     burst: { ...burstStatus(world, moldId), cost: world.balance.burst.cost, target: world.balance.burst.winControl },
     growthStarved: mold.targets.some((t) => t.state === 'starved'),
     targets: mold.targets.map((t) => ({ id: t.id, cell: t.cell, state: t.state })),
     build: buildOptions(world, moldId),
     poolIncome: poolIncome(world, moldId),
-    stock: stockOf(world, moldId),
+    stock,
     tier: evolveStatus(world, moldId),
     pools: poolCounts(world, moldId),
     rivals: world.molds

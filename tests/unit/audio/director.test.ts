@@ -118,6 +118,9 @@ describe('director: evolving, upgrading, demolishing and dying back', () => {
     expect(cues(d, ev({ type: 'moldEvolved', mold: 1, tier: 2 }))).toContain('evolve');
     expect(cues(d, ev({ type: 'buildingUpgraded', id: 0, building: 'storehouse', mold: 1, cell: 5, level: 2 }))).toContain('upgrade');
     expect(cues(d, ev({ type: 'buildingDestroyed', id: 0, building: 'relay', mold: 1, cell: 5 }))).toContain('demolish');
+    expect(cues(d, ev({ type: 'lightning', cell: 5 }))).toContain('thunder');
+    expect(cues(d, ev({ type: 'sporeBurst', mold: 1, seeds: 28 }))).toContain('burst');
+    expect(cues(d, ev({ type: 'sporeBurst', mold: 2, seeds: 28 }))).not.toContain('burst');
     expect(cues(d, ev({ type: 'moldEvolved', mold: 2, tier: 2 }))).not.toContain('evolve');
     expect(cues(d, ev({ type: 'buildingUpgraded', id: 1, building: 'storehouse', mold: 2, cell: 9, level: 2 }))).not.toContain('upgrade');
     expect(cues(d, ev({ type: 'buildingDestroyed', id: 1, building: 'relay', mold: 2, cell: 9 }))).not.toContain('demolish');

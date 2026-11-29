@@ -1,6 +1,6 @@
 import { DX, DY, neighbor } from './grid';
 import { isStray } from './fade';
-import { addCell, removeCellAndSplit } from './network';
+import { addCell, killCell } from './network';
 import { recomputeBoost } from './buildings';
 import { frontHeld } from './coop';
 import { moldOf, moldsInOrder } from './world';
@@ -133,14 +133,7 @@ export function tickCombat(world: World): void {
     const from = sc.damageFrom[n] as number;
     kills.push({ cell: n, attackerId: from >= 0 ? (world.owner[from] as number) : 0, from });
   }
-  for (const k of kills) {
-    const defenderId = world.owner[k.cell] as number;
-    if (defenderId === 0) continue;
-    const defender = moldOf(world, defenderId);
-    world.events.push({ type: 'cellDied', cell: k.cell, mold: defenderId, by: k.attackerId });
-    defender.stats.cellsDestroyed++;
-    removeCellAndSplit(world, k.cell);
-  }
+  for (const k of kills) killCell(world, k.cell, k.attackerId);
 
   // Phase 2: attackers whose own cell survived get part of the cost back and step into the gap
   // if they can pay for it.

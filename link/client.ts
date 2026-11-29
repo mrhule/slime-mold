@@ -1,4 +1,4 @@
-import { GRACE_MS, normalizeCode, type ClientMsg, type Envelope, type Messages, type PeerInfo, type Role, type ServerMsg } from './protocol';
+import { GRACE_MS, normalizeCode, parseServerMsg, type ClientMsg, type Envelope, type Messages, type PeerInfo, type Role, type ServerMsg } from './protocol';
 
 /** a connection to the relay; swap the implementation (WebSocket now, WebRTC later) without touching the games */
 export interface Transport {
@@ -23,7 +23,8 @@ export class WebSocketTransport implements Transport {
       ws.onopen = () => resolve();
       ws.onerror = () => reject(new Error('could not reach the relay'));
       ws.onmessage = (e) => {
-        try { this.onmessage(JSON.parse(String(e.data))); } catch { /* ignore a bad frame */ }
+        const msg = parseServerMsg(e.data);
+        if (msg) this.onmessage(msg);
       };
       ws.onclose = () => this.onclose();
     });
@@ -196,6 +197,11 @@ export class Link {
   private closed(t: Transport): void {
     if (this.leaving || t !== this.transport) return;
     this.transport = null;
+    if (this.pending) {
+      const p = this.pending;
+      this.pending = null;
+      p.resolve({ k: 'error', reason: 'bad-message' });
+    }
     if (!this.code) return;
     this.lostAt = Date.now();
     this.refresh();

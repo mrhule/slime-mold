@@ -2,7 +2,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
-import { linkRelay } from './link/vite-plugin';
+import { linkRelay } from './link/vite-plugin.ts';
 
 const MUSIC_EXT = /\.(mp3|ogg|wav|m4a|flac)$/i;
 

@@ -1,8 +1,15 @@
+import { Terrain } from './types';
+
 /**
  * Grid helpers. Cells are indexed y * width + x. Directions 0..7 go
  * E, SE, S, SW, W, NW, N, NE; k and (k + 4) & 7 are opposites. Each vein edge is stored once,
  * in the "forward" directions 0..3 (E, SE, S, SW) of the cell that owns the slot.
  */
+
+export const isWalkable = (terrain: Uint8Array, cell: number): boolean => {
+  const t = terrain[cell];
+  return t === Terrain.Open || t === Terrain.Rough;
+};
 
 export const DX = [1, 1, 0, -1, -1, -1, 0, 1] as const;
 export const DY = [0, 1, 1, 1, 0, -1, -1, -1] as const;

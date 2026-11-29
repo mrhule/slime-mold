@@ -114,6 +114,7 @@ export function applyCommand(world: World, cmd: Command): void {
       resolveFront(world, cmd.mold, cmd.rival, cmd.outcome);
       return;
     case 'setAllocation': {
+      if (!Number.isFinite(cmd.value)) return;
       const v = Math.min(1, Math.max(0, cmd.value));
       mold.allocation = Math.round(v * 20) / 20;
       return;

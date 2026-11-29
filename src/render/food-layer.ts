@@ -1,5 +1,5 @@
 import { Container, Graphics, Sprite } from 'pixi.js';
-import { art } from './art';
+import { art, type ArtSprite } from './art';
 import { knownFoodLeft, workingStoreHouses } from '../sim/index';
 import { hash2 } from '../sim/noise';
 import type { FoodSource, World } from '../sim/types';
@@ -162,22 +162,27 @@ export class FoodLayer {
     }
   }
 
+  private placeSprite(map: Map<number, Sprite>, layer: Container, id: number, picture: ArtSprite, x: number, y: number, scale: number): Sprite {
+    let sprite = map.get(id);
+    if (!sprite) {
+      sprite = new Sprite(picture.texture);
+      sprite.anchor.set(0.5);
+      layer.addChild(sprite);
+      map.set(id, sprite);
+    }
+    sprite.scale.set(scale);
+    sprite.position.set(x, y);
+    return sprite;
+  }
+
   /** show this item as its painted sprite, shrinking as it is eaten; false when there is no art for it */
   private paintFood(f: FoodSource, remaining: number): boolean {
     const list = art()?.sprites.food;
     const picture = list?.[FOOD_SPRITE[f.type] ?? -1];
     if (!picture) return false;
-    let sprite = this.foodSprites.get(f.id);
-    if (!sprite) {
-      sprite = new Sprite(picture.texture);
-      sprite.anchor.set(0.5);
-      this.spriteLayer.addChild(sprite);
-      this.foodSprites.set(f.id, sprite);
-    }
     const amount = Math.sqrt(Math.max(0, remaining) / f.total);
     const fit = Math.max(Math.min((f.w * CELL * 1.7) / picture.w, (f.h * CELL * 1.7) / picture.h), MIN_FOOD_PX / Math.max(picture.w, picture.h)) * (0.6 + 0.4 * amount);
-    sprite.scale.set(fit);
-    sprite.position.set((f.x + f.w / 2) * CELL, (f.y + f.h / 2) * CELL);
+    const sprite = this.placeSprite(this.foodSprites, this.spriteLayer, f.id, picture, (f.x + f.w / 2) * CELL, (f.y + f.h / 2) * CELL, fit);
     sprite.visible = true;
     return true;
   }
@@ -186,15 +191,8 @@ export class FoodLayer {
   private paintPool(f: FoodSource): boolean {
     const picture = art()?.sprites.goo?.[0];
     if (!picture) return false;
-    let sprite = this.poolSprites.get(f.id);
-    if (!sprite) {
-      sprite = new Sprite(picture.texture);
-      sprite.anchor.set(0.5);
-      this.poolSpriteLayer.addChild(sprite);
-      this.poolSprites.set(f.id, sprite);
-    }
-    sprite.scale.set(Math.min((f.w * CELL * 1.3) / picture.w, (f.h * CELL * 1.3) / picture.h));
-    sprite.position.set((f.x + f.w / 2) * CELL, (f.y + f.h / 2) * CELL);
+    const scale = Math.min((f.w * CELL * 1.3) / picture.w, (f.h * CELL * 1.3) / picture.h);
+    this.placeSprite(this.poolSprites, this.poolSpriteLayer, f.id, picture, (f.x + f.w / 2) * CELL, (f.y + f.h / 2) * CELL, scale);
     return true;
   }
 

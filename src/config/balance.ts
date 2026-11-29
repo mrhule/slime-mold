@@ -206,8 +206,13 @@ export interface BalanceConfig {
     weatherEffects: Record<Weather, ClimateEffects>;
     /** the weather a season can bring, with how likely each is (relative weights) */
     weather: Record<Season, { kind: Weather; weight: number }[]>;
-    /** how long one spell of weather lasts, in seconds (a new season always starts a new spell) */
+    /** how long one spell of weather lasts, in seconds, picked at random (a new season always starts a new spell) */
     spellSeconds: { min: number; max: number };
+    /**
+     * how strong a spell gets at its peak (picked at random per spell), and how strong it is at its start and end as a
+     * share of that peak: a spell swells to its peak in the middle and eases off again. Effects scale with strength.
+     */
+    strength: { min: number; max: number; edge: number };
     /** storms: mean seconds between strikes, damage to the struck cell and to its neighbours, and how often a strike lands on a mold */
     lightning: { every: number; hit: number; splash: number; onMoldChance: number };
   };
@@ -334,7 +339,7 @@ export const defaultBalance: BalanceConfig = Object.freeze({
   burst: { minSeconds: 240, cost: 500, seeds: 28, spacing: 9, bloomSeconds: 90, spreadEvery: 10, spreadChance: 0.03, winControl: 0.6 },
   defaultAllocation: 0.3,
   seasons: {
-    length: 120,
+    length: 180,
     effects: {
       spring: { growth: 1.2, upkeep: 1, collector: 1, pool: 1, vision: 1 },
       summer: { growth: 1.1, upkeep: 1, collector: 1.35, pool: 1, vision: 1 },
@@ -356,7 +361,8 @@ export const defaultBalance: BalanceConfig = Object.freeze({
       fall: [w('clear', 2), w('rain', 4), w('fog', 2), w('frost', 2)],
       winter: [w('clear', 2), w('snow', 4), w('blizzard', 2), w('frost', 3)],
     },
-    spellSeconds: { min: 12, max: 30 },
+    spellSeconds: { min: 6, max: 30 },
+    strength: { min: 0.3, max: 1, edge: 0.3 },
     lightning: { every: 6, hit: 0.8, splash: 0.4, onMoldChance: 0.6 },
   },
   allocationZones: { exploreMax: 0.1, warMin: 0.9, exploreEvery: 60, warUpkeep: 5, exploreSpeed: 1 / 3, seekSpeed: 1 / 2 },

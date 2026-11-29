@@ -17,14 +17,19 @@ export function defaultPeer(): string {
   return `${location.protocol}//${location.hostname}:5175/`;
 }
 
+const MAX_PEER_URL = 512;
+
 export function savePeer(url: string): void {
-  try { localStorage.setItem('slime-peer', url); } catch { /* storage can be unavailable */ }
+  try { localStorage.setItem('slime-peer', url.trim().slice(0, MAX_PEER_URL)); } catch { /* storage can be unavailable */ }
 }
 
-/** what the QR code holds: the other game's page, told which room and whose relay to use. Null if the address is not a URL. */
+/** what the QR code holds: the other game's page, told which room and whose relay to use. Null if the address is not a valid HTTP(S) URL. */
 export function joinUrl(peer: string, code: string, relay: string): string | null {
+  const trimmed = peer.trim();
+  if (!trimmed || trimmed.length > MAX_PEER_URL || /^(?:javascript|data|vbscript|blob|about):/i.test(trimmed)) return null;
   try {
-    const u = new URL(/^[a-z]+:\/\//i.test(peer) ? peer : `http://${peer}`);
+    const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
     u.searchParams.set('join', code);
     u.searchParams.set('relay', relay);
     return u.toString();

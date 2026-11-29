@@ -2,10 +2,10 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import type { Plugin } from 'vite';
 import { WebSocket, WebSocketServer } from 'ws';
-import { originAllowed } from './hosts';
-import { parseClientMsg } from './protocol';
-import { Relay, type RelayConn } from './relay';
-import { RELAY_PATH } from './relay-path';
+import { originAllowed } from './hosts.ts';
+import { parseClientMsg } from './protocol.ts';
+import { Relay, type RelayConn } from './relay.ts';
+import { RELAY_PATH } from './relay-path.ts';
 
 interface Upgradable {
   on(event: 'upgrade', fn: (req: IncomingMessage, socket: Duplex, head: Buffer) => void): unknown;
@@ -13,6 +13,7 @@ interface Upgradable {
 }
 
 const MAX_CLIENTS = 64;
+const MAX_BAD_MESSAGES = 16;
 
 /** Attach the relay to an HTTP server so one `vite --host` serves the games and the LAN link together. */
 function attach(http: Upgradable): void {
@@ -31,12 +32,17 @@ function attach(http: Upgradable): void {
         send: (m) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); },
         close: () => ws.close(),
       };
+      let bad = 0;
       alive.set(ws, true);
       ws.on('pong', () => alive.set(ws, true));
       ws.on('message', (data) => {
         const msg = parseClientMsg(String(data));
         if (msg) relay.handle(conn, msg);
-        else conn.send({ k: 'error', reason: 'bad-message' });
+        else {
+          bad++;
+          conn.send({ k: 'error', reason: 'bad-message' });
+          if (bad >= MAX_BAD_MESSAGES) ws.close();
+        }
       });
       ws.on('close', () => relay.disconnect(conn));
       ws.on('error', () => ws.terminate());

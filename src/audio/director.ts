@@ -61,6 +61,8 @@ export class Director {
       else if (e.type === 'moldEvolved' && e.mold === s.playerId) add('evolve');
       else if (e.type === 'buildingUpgraded' && e.mold === s.playerId) add('upgrade');
       else if (e.type === 'buildingDestroyed' && e.mold === s.playerId) add('demolish');
+      else if (e.type === 'lightning') add('thunder');
+      else if (e.type === 'sporeBurst' && e.mold === s.playerId) add('burst');
     }
 
     // veins of your own dying back with no enemy to blame (out of reach, starved, cut off): a soft sigh, not a fight

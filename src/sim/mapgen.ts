@@ -157,20 +157,12 @@ export function startsConnected(world: World, starts: CellIndex[]): boolean {
   return starts.every((s) => reach[s] === 1);
 }
 
-function footprintReachable(world: World, reach: Uint8Array, x: number, y: number, fw: number, fh: number): boolean {
-  for (let yy = y; yy < y + fh; yy++) {
-    for (let xx = x; xx < x + fw; xx++) if (!reach[cellAt(world.width, xx, yy)]) return false;
-  }
-  return true;
-}
-
 function scatterFood(world: World, rng: Rng, starts: CellIndex[], reach: Uint8Array): void {
   const { width: w, height: h, balance: b, difficulty } = world;
   const spec = b.foodTypes.oatFlake;
   const placed: [number, number][] = [];
   const tryPlace = (x: number, y: number, minDist: number): boolean => {
-    if (!canPlaceFood(world, 'oatFlake', x, y)) return false;
-    if (!footprintReachable(world, reach, x, y, spec.w, spec.h)) return false;
+    if (!canPlaceFood(world, 'oatFlake', x, y, reach)) return false;
     for (const [px, py] of placed) if ((px - x) * (px - x) + (py - y) * (py - y) < minDist * minDist) return false;
     if (placeFood(world, 'oatFlake', x, y, 'initial') === null) return false;
     placed.push([x, y]);
@@ -253,7 +245,7 @@ function balanceFood(world: World, rng: Rng, starts: CellIndex[], reach: Uint8Ar
         const sx = (starts[i] as number) % w;
         const sy = Math.floor((starts[i] as number) / w);
         if ((x - sx) * (x - sx) + (y - sy) * (y - sy) < 49) continue; // not on top of the start
-        if (!canPlaceFood(world, 'oatFlake', x, y) || !footprintReachable(world, reach, x, y, spec.w, spec.h)) continue;
+        if (!canPlaceFood(world, 'oatFlake', x, y, reach)) continue;
         if (placeFood(world, 'oatFlake', x, y, 'initial')) {
           value += spec.nutrients;
           changed = true;
@@ -284,7 +276,7 @@ function placeGooPools(world: World, rng: Rng, starts: CellIndex[], reach: Uint8
   const spec = b.foodTypes.goo;
   const p = b.pools;
   const placed: [number, number][] = [];
-  const okAt = (x: number, y: number): boolean => canPlaceFood(world, 'goo', x, y) && footprintReachable(world, reach, x, y, spec.w, spec.h);
+  const okAt = (x: number, y: number): boolean => canPlaceFood(world, 'goo', x, y, reach);
   const apart = (x: number, y: number): boolean => placed.every(([px, py]) => (px - x) * (px - x) + (py - y) * (py - y) >= (spec.w + p.spacing) * (spec.w + p.spacing));
 
   for (const s of starts) {

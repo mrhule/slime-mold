@@ -7,11 +7,17 @@ import type { Season, Weather, World } from '../sim/types';
  * The weather over the map, drawn in screen space from the sim's season and weather and nothing else:
  *   - a colour wash for the season (bright and green in spring, warm in summer, dark and amber in
  *     fall, dark and blue in winter), eased over a few seconds when the season turns;
- *   - rain and storm streaks with splashes, snow and a blizzard's whiteout, drifting fog, frost around
- *     the edges, falling leaves in fall, and lightning with a flash.
+ *   - rain, snow and a blizzard falling toward the ground as seen from above, fog, frost around the
+ *     edges, falling leaves in fall, and lightning with a flash.
  * Each kind of weather fades in and out, so a change of weather is never a jump. It uses the painted
- * overlays and sprites (docs/art-prompts-2.md) when they loaded, and draws a plain procedural
- * version of the same things when they did not.
+ * overlays and sprites (docs/art-prompts-2.md) when they loaded, and draws a plain version of the
+ * same things when they did not.
+ *
+ * Rain and snow are drawn as if the player looks straight down: every drop has a spot on the ground
+ * where it lands, and while it falls it is higher, so nearer the viewer. Higher things look bigger and
+ * sit farther from the middle of the screen, so a drop starts large near the edge of the view and
+ * shrinks toward its landing spot, where it splashes. The weather seems to come down around the
+ * viewer's head.
  */
 
 const SEASON_WASH: Record<Season, { color: number; alpha: number }> = {
@@ -23,35 +29,53 @@ const SEASON_WASH: Record<Season, { color: number; alpha: number }> = {
 
 const WEATHER: readonly Weather[] = ['clear', 'rain', 'storm', 'fog', 'frost', 'snow', 'blizzard'];
 
-interface Particle {
-  x: number;
-  y: number;
-  /** a per-particle random number in [0, 1), for size and speed */
-  r: number;
-}
-
-/** how many particles each kind draws at the high quality level (halved at low) */
-const COUNTS = { rain: 150, snow: 110, blizzard: 240 } as const;
-/** the plain rain keeps this many particles ready, enough for a storm's thicker fall */
-const RAIN_POOL = 380;
-/** how fast rain falls down the screen, in pixels a second (it used to be twice this) */
-const RAIN_SPEED = 470;
-/** the way the painted rain slants as drawn: sideways pixels per pixel fallen (it leans to the left going down) */
-const RAIN_DRAWN_SLANT = -0.34;
-const FLAKES = 46;
-const LEAVES = 26;
-const SPLASHES = 34;
-
 /** a repeatable pseudo-random number in [0, 1) for item `i` and a purpose number `k` */
 const rnd = (i: number, k: number): number => {
   const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
   return x - Math.floor(x);
 };
 
-/** a pooled sprite that drifts across the screen, wrapping at the edges */
+/** something falling: where it will land (as fractions of the screen), how far down it is (0 = highest, 1 = landed), and a random number for variety */
+interface Faller {
+  gx: number;
+  gy: number;
+  t: number;
+  r: number;
+}
+
+/** how much nearer the viewer a thing is at the top of its fall: at its highest it is drawn this much larger and farther out from the middle */
+const HEIGHT = 0.55;
+/** the pools: the most rain, snow and blizzard flecks drawn at once (half at low quality) */
+const RAIN_POOL = 420;
+const FLAKES = 120;
+const BLIZZARD_POOL = 220;
+const LEAVES = 26;
+const SPLASHES = 40;
+
+/** how large and far out something looks at progress `t` of its fall */
+const closer = (t: number): number => 1 / (1 - HEIGHT * (1 - t));
+
+interface StreakStyle {
+  wind: number;
+  densityBase: number;
+  speedBase: number;
+  speedVar: number;
+  speedAmountScale: boolean;
+  tail: number;
+  widthBase: number;
+  widthScale: number;
+  color: number;
+  alphaBase: number;
+  alphaVar: number;
+  alphaScale: number;
+  alphaBoost: number;
+  splash: boolean;
+}
+
+/** a pooled sprite with a place and a random number */
 interface Drifter {
   sprite: Sprite;
-  p: Particle;
+  p: { x: number; y: number; r: number };
 }
 
 export class WeatherLayer {
@@ -60,42 +84,42 @@ export class WeatherLayer {
   private readonly amount: Record<Weather, number> = { clear: 1, rain: 0, storm: 0, fog: 0, frost: 0, snow: 0, blizzard: 0 };
   private leafAmount = 0;
   private wash = { color: SEASON_WASH.spring.color, alpha: SEASON_WASH.spring.alpha };
-  private readonly rain: Particle[] = [];
-  private readonly snow: Particle[] = [];
-  private readonly blizzard: Particle[] = [];
+  private readonly rain: Faller[] = [];
+  private readonly blizzard: Faller[] = [];
+  private readonly flakes: Faller[] = [];
   private flashAlpha = 0;
   private time = 0;
 
   /** the painted pieces, built the first time the art is there */
   private painted: {
-    rain: TilingSprite;
-    /** a second, closer and faster sheet of rain that only a storm adds */
-    downpour: TilingSprite;
-    snow: TilingSprite;
-    snowFar: TilingSprite;
     fog: TilingSprite;
     frost: TilingSprite;
     storm: Sprite;
-    flakes: Drifter[];
+    flakes: Sprite[];
     leaves: Drifter[];
-    splashes: { sprite: Sprite; p: Particle; life: number }[];
+    splashes: { sprite: Sprite; life: number }[];
     bolt: Sprite;
   } | null = null;
   private boltLife = 0;
-  /** which spell of weather the rain direction was picked for */
+  /** which spell of weather the wind was picked for */
   private spell = -1;
-  /** how far the rain slants now and where it is heading: sideways pixels per pixel fallen, negative to the left */
-  private rainSlant = 0.25;
-  private rainSlantTo = 0.25;
+  /** how far the wind leans the weather now and where it is heading: negative to the left, positive to the right */
+  private lean = 0.25;
+  private leanTo = 0.25;
   private triedBuild = false;
+  private boltSprites: ArtSprite[] = [];
+  /** plain splash rings for when the painted ones are missing: where and how old */
+  private readonly rings: { x: number; y: number; life: number }[] = [];
 
   constructor() {
     this.container.eventMode = 'none';
     this.container.addChild(this.g);
-    const seed = (n: number): Particle[] => Array.from({ length: n }, (_, i) => ({ x: (i * 0.618034) % 1, y: (i * 0.381966 + 0.13) % 1, r: (i * 0.7548776662) % 1 }));
-    this.rain.push(...seed(RAIN_POOL));
-    this.snow.push(...seed(COUNTS.snow));
-    this.blizzard.push(...seed(COUNTS.blizzard));
+    const seed = (list: Faller[], n: number, salt: number): void => {
+      for (let i = 0; i < n; i++) list.push({ gx: rnd(i, salt) * 1.3 - 0.15, gy: rnd(i, salt + 1) * 1.3 - 0.15, t: rnd(i, salt + 2), r: rnd(i, salt + 3) });
+    };
+    seed(this.rain, RAIN_POOL, 20);
+    seed(this.blizzard, BLIZZARD_POOL, 30);
+    seed(this.flakes, FLAKES, 40);
   }
 
   /** a bolt of lightning struck somewhere: light the whole screen, and draw a bolt where it hit (screen position) */
@@ -116,11 +140,11 @@ export class WeatherLayer {
     this.wash.color = mix(this.wash.color, target.color, Math.min(1, dt * 0.6));
     this.wash.alpha += (target.alpha - this.wash.alpha) * Math.min(1, dt * 0.6);
     for (const kind of WEATHER) {
-      const want = kind === world.weather.kind ? 1 : 0;
+      const want = kind === world.weather.kind ? Math.max(0.12, world.weather.intensity) : 0;
       this.amount[kind] += (want - this.amount[kind]) * Math.min(1, dt * 0.8);
     }
-    this.pickRainDirection(world);
-    this.rainSlant += (this.rainSlantTo - this.rainSlant) * Math.min(1, dt * 0.5);
+    this.pickWind(world);
+    this.lean += (this.leanTo - this.lean) * Math.min(1, dt * 0.5);
     this.leafAmount += ((world.season === 'fall' ? 1 : 0) - this.leafAmount) * Math.min(1, dt * 0.6);
     this.flashAlpha = Math.max(0, this.flashAlpha - dt * 2.2);
 
@@ -128,27 +152,161 @@ export class WeatherLayer {
     g.clear();
     g.rect(0, 0, width, height).fill({ color: this.wash.color, alpha: this.wash.alpha });
     const storm = this.amount.storm;
-    const rain = this.amount.rain + storm;
+    // a storm is rain, only more of it
+    const rain = this.amount.rain + storm * 1.5;
     if (storm > 0.02) g.rect(0, 0, width, height).fill({ color: 0x0d1220, alpha: 0.2 * storm });
 
-    if (this.painted) this.updatePainted(this.painted, width, height, dt, low, still, rain);
-    else {
+    const move = still ? 0 : dt;
+    if (!this.painted) {
       if (this.amount.fog > 0.02) this.drawFog(g, width, height, this.amount.fog);
       if (this.amount.frost > 0.02) this.drawFrost(g, width, height, this.amount.frost);
-      if (rain > 0.02) this.drawRain(g, width, height, rain, dt, low, still);
-      if (this.amount.snow > 0.02) this.drawSnow(g, width, height, this.amount.snow, dt, low, still);
-      if (this.amount.blizzard > 0.02) this.drawBlizzard(g, width, height, this.amount.blizzard, dt, low, still);
     }
+    if (rain > 0.02) {
+      this.fallStreaks(g, this.rain, width, height, rain, move, low, {
+        wind: this.lean * 520,
+        densityBase: 0.2,
+        speedBase: 1.05,
+        speedVar: 0.5,
+        speedAmountScale: true,
+        tail: 0.34,
+        widthBase: 1.0,
+        widthScale: 1.1,
+        color: 0xd6e6f6,
+        alphaBase: 0.3,
+        alphaVar: 0.7,
+        alphaScale: 0.95,
+        alphaBoost: 0.25,
+        splash: true,
+      });
+    }
+    if (this.amount.blizzard > 0.02) {
+      this.fallStreaks(g, this.blizzard, width, height, this.amount.blizzard, move, low, {
+        wind: (this.lean >= 0 ? 1 : -1) * 620,
+        densityBase: 0.3,
+        speedBase: 0.7,
+        speedVar: 0.5,
+        speedAmountScale: false,
+        tail: 0.22,
+        widthBase: 0.8,
+        widthScale: 1.2,
+        color: 0xffffff,
+        alphaBase: 0.25,
+        alphaVar: 0.55,
+        alphaScale: 1,
+        alphaBoost: 0,
+        splash: false,
+      });
+    }
+    this.fallSnow(g, width, height, this.amount.snow + this.amount.blizzard * 0.7, move, low);
+    if (this.painted) this.updatePainted(this.painted, width, height, dt, move, low, still, rain);
+    this.drawRings(g, move);
     if (this.amount.blizzard > 0.02) g.rect(0, 0, width, height).fill({ color: 0xe8eef8, alpha: 0.32 * this.amount.blizzard });
     if (this.flashAlpha > 0.01 && !still) g.rect(0, 0, width, height).fill({ color: 0xfff6d8, alpha: this.flashAlpha });
   }
 
-  /** every new spell of weather gets its own rain direction: left or right, a little or a lot, and never the same twice running */
-  private pickRainDirection(world: Readonly<World>): void {
+  /** every new spell of weather gets its own wind: left or right, a little or a lot, and never the same twice running */
+  private pickWind(world: Readonly<World>): void {
     if (world.weather.untilTick === this.spell) return;
     this.spell = world.weather.untilTick;
     const side = Math.random() < 0.5 ? -1 : 1;
-    this.rainSlantTo = side * (0.1 + Math.random() * 0.5);
+    this.leanTo = side * (0.1 + Math.random() * 0.5);
+  }
+
+  /** the screen spot of something falling, its size on screen compared with when landed, and where it landed (pixels) */
+  private spot(f: Faller, width: number, height: number, wind: number, t = f.t): [number, number, number] {
+    const s = closer(t);
+    const vx = width * 0.5;
+    const vy = height * 0.5;
+    const lx = f.gx * width;
+    const ly = f.gy * height;
+    // higher things are nearer the viewer: bigger, and farther from the middle; the wind has pushed them across
+    return [vx + (lx - vx) * s + wind * (1 - t), vy + (ly - vy) * s, s];
+  }
+
+  private land(f: Faller): void {
+    f.gx = Math.random() * 1.3 - 0.15;
+    f.gy = Math.random() * 1.3 - 0.15;
+    f.t = 0;
+    f.r = Math.random();
+  }
+
+  /** falling streaks (rain or blizzard) coming down toward their landing spots, shrinking as they fall */
+  private fallStreaks(g: Graphics, pool: Faller[], width: number, height: number, amount: number, move: number, low: boolean, cfg: StreakStyle): void {
+    const active = Math.min(pool.length, Math.round(pool.length * (low ? 0.5 : 1) * Math.min(1, cfg.densityBase + (1 - cfg.densityBase) * amount)));
+    const amountSpeed = cfg.speedAmountScale ? 0.75 + 0.5 * Math.min(1, amount) : 1;
+    for (let i = 0; i < active; i++) {
+      const f = pool[i] as Faller;
+      f.t += move * (cfg.speedBase + cfg.speedVar * f.r) * amountSpeed;
+      if (f.t >= 1) {
+        if (cfg.splash) this.splash(f.gx * width, f.gy * height, width, height);
+        this.land(f);
+        continue;
+      }
+      const [x, y, s] = this.spot(f, width, height, cfg.wind);
+      const [tx, ty] = this.spot(f, width, height, cfg.wind, Math.max(0, f.t - cfg.tail));
+      const alpha = Math.min(1, cfg.alphaBase + cfg.alphaVar * f.t) * cfg.alphaScale * Math.min(1, amount + cfg.alphaBoost);
+      g.moveTo(tx, ty).lineTo(x, y).stroke({ width: cfg.widthBase + cfg.widthScale * s, color: cfg.color, alpha });
+    }
+  }
+
+  /** snow: flakes drifting down from near the viewer, large and soft up high, small and sharp on landing */
+  private fallSnow(g: Graphics, width: number, height: number, amount: number, move: number, low: boolean): void {
+    const p = this.painted;
+    const active = amount < 0.02 ? 0 : Math.round(FLAKES * (low ? 0.5 : 1) * Math.min(1, 0.25 + 0.75 * amount));
+    const wind = this.lean * 220 + (this.amount.blizzard > 0.02 ? (this.lean >= 0 ? 1 : -1) * 320 * this.amount.blizzard : 0);
+    for (let i = 0; i < FLAKES; i++) {
+      const sprite = p?.flakes[i];
+      const f = this.flakes[i] as Faller;
+      if (i >= active) {
+        if (sprite) sprite.visible = false;
+        continue;
+      }
+      f.t += move * (0.17 + 0.16 * f.r) * (this.amount.blizzard > 0.02 ? 2.2 : 1);
+      if (f.t >= 1) this.land(f);
+      const sway = Math.sin(this.time * (0.8 + f.r) + f.r * 30) * 16 * (1 - f.t);
+      const [x, y, s] = this.spot(f, width, height, wind);
+      // blurred and faint close to the viewer, crisp when it lands, and gone in the last moment
+      const alpha = Math.min(1, amount + 0.15) * (0.35 + 0.65 * f.t) * (f.t > 0.93 ? (1 - f.t) / 0.07 : 1);
+      if (sprite) {
+        sprite.visible = true;
+        sprite.position.set(x + sway, y);
+        sprite.scale.set((0.5 + 0.7 * f.r) * s);
+        sprite.alpha = alpha;
+        sprite.rotation = this.time * (0.3 + f.r) * (i % 2 ? 1 : -1) + f.r * 6;
+      } else {
+        g.circle(x + sway, y, (1.1 + 1.8 * f.r) * s).fill({ color: 0xf4f8ff, alpha: alpha * 0.9 });
+      }
+    }
+  }
+
+  /** a drop has landed at (x, y): a splash ring there, if it is on screen */
+  private splash(x: number, y: number, width: number, height: number): void {
+    if (x < -10 || y < -10 || x > width + 10 || y > height + 10) return;
+    const p = this.painted;
+    if (p && p.splashes.length > 0) {
+      const free = p.splashes.find((s) => !s.sprite.visible);
+      if (free) {
+        free.sprite.position.set(x, y);
+        free.sprite.visible = true;
+        free.life = 0;
+        return;
+      }
+      return;
+    }
+    if (this.rings.length < SPLASHES) this.rings.push({ x, y, life: 0 });
+  }
+
+  /** the plain splash rings, for when the painted ones are missing */
+  private drawRings(g: Graphics, move: number): void {
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      const r = this.rings[i] as { x: number; y: number; life: number };
+      r.life += move * 2.4;
+      if (r.life >= 1) {
+        this.rings.splice(i, 1);
+        continue;
+      }
+      g.ellipse(r.x, r.y, 2 + r.life * 9, 1 + r.life * 4).stroke({ width: 1.2, color: 0xdbe8f6, alpha: (1 - r.life) * 0.7 });
+    }
   }
 
   /** make the painted pieces once the art has loaded */
@@ -156,7 +314,7 @@ export class WeatherLayer {
     this.triedBuild = true;
     const a = art();
     const o = a?.overlays;
-    if (!a || !o || !o['overlay-rain'] || !o['overlay-snow'] || !o['overlay-fog'] || !o['overlay-frost'] || !o['overlay-storm']) return;
+    if (!a || !o || !o['overlay-fog'] || !o['overlay-frost'] || !o['overlay-storm']) return;
     const tile = (name: string): TilingSprite => {
       const t = new TilingSprite({ texture: o[name] as NonNullable<typeof o[string]>, width: 100, height: 100 });
       t.visible = false;
@@ -164,111 +322,36 @@ export class WeatherLayer {
       this.container.addChild(t);
       return t;
     };
-    const rain = tile('overlay-rain');
-    const downpour = tile('overlay-rain');
-    const snowFar = tile('overlay-snow');
-    const snow = tile('overlay-snow');
     const fog = tile('overlay-fog');
     const frost = tile('overlay-frost');
     const storm = new Sprite(o['overlay-storm']);
     storm.visible = false;
     this.container.addChild(storm);
-    const drifters = (group: string, n: number): Drifter[] => {
+    const sprites = (group: string, n: number): Sprite[] => {
       const list = a.sprites[group] ?? [];
       if (list.length === 0) return [];
       return Array.from({ length: n }, (_, i) => {
-        const art = list[i % list.length] as ArtSprite;
-        const sprite = new Sprite(art.texture);
+        const entry = list[i % list.length] as ArtSprite;
+        const sprite = new Sprite(entry.texture);
         sprite.anchor.set(0.5);
         sprite.visible = false;
         this.container.addChild(sprite);
-        return { sprite, p: { x: rnd(i, 1), y: rnd(i, 2), r: rnd(i, 3) } };
+        return sprite;
       });
     };
-    const flakes = drifters('snowflakes', FLAKES);
-    const leaves = drifters('leaves', LEAVES);
-    const splashList = a.sprites['rain-splash'] ?? [];
-    const splashes = splashList.length === 0 ? [] : Array.from({ length: SPLASHES }, (_, i) => {
-      const art = splashList[i % splashList.length] as ArtSprite;
-      const sprite = new Sprite(art.texture);
-      sprite.anchor.set(0.5);
-      sprite.visible = false;
-      this.container.addChild(sprite);
-      return { sprite, p: { x: rnd(i, 4), y: rnd(i, 5), r: rnd(i, 6) }, life: rnd(i, 7) };
-    });
+    const flakes = sprites('snowflakes', FLAKES);
+    const leaves: Drifter[] = sprites('leaves', LEAVES).map((sprite, i) => ({ sprite, p: { x: rnd(i, 1), y: rnd(i, 2), r: rnd(i, 3) } }));
+    const splashes = sprites('rain-splash', SPLASHES).map((sprite) => ({ sprite, life: 1 }));
     const bolts = a.sprites.lightning ?? [];
     const bolt = new Sprite(bolts[0]?.texture);
     bolt.anchor.set(0.5, 1);
     bolt.visible = false;
     this.container.addChild(bolt);
     this.boltSprites = bolts;
-    this.painted = { rain, downpour, snow, snowFar, fog, frost, storm, flakes, leaves, splashes, bolt };
+    this.painted = { fog, frost, storm, flakes, leaves, splashes, bolt };
   }
 
-  private boltSprites: ArtSprite[] = [];
-
-  private updatePainted(p: NonNullable<WeatherLayer['painted']>, width: number, height: number, dt: number, low: boolean, still: boolean, rain: number): void {
-    const move = still ? 0 : dt;
-    const snow = this.amount.snow;
-    const blizzard = this.amount.blizzard;
-    const storm = this.amount.storm;
-
-    // rain: streaks falling, slanting whichever way this spell's wind blows
-    p.rain.visible = rain > 0.02;
-    if (p.rain.visible) {
-      // a little sway on top of the slant, so the rain is never perfectly steady
-      const slant = this.rainSlant + Math.sin(this.time * 0.6) * 0.04;
-      const side = Math.hypot(width, height) * 1.05;
-      p.rain.anchor.set(0.5);
-      p.rain.position.set(width / 2, height / 2);
-      p.rain.width = side;
-      p.rain.height = side;
-      // turn the picture from the way it was drawn to the slant wanted
-      p.rain.rotation = Math.atan(RAIN_DRAWN_SLANT) - Math.atan(slant);
-      p.rain.alpha = Math.min(1, this.amount.rain + storm * 1.25) * 0.7;
-      p.rain.tint = 0xcfe2f5;
-      // the streaks are drawn leaning left going down, so that is the way the texture runs
-      p.rain.tilePosition.x += RAIN_DRAWN_SLANT * RAIN_SPEED * (1 + 0.5 * storm) * move;
-      p.rain.tilePosition.y += RAIN_SPEED * (1 + 0.5 * storm) * move;
-    }
-    // a storm adds a second, finer and faster sheet over the first, turned a touch differently, so the rain is thick
-    p.downpour.visible = storm > 0.02;
-    if (p.downpour.visible) {
-      const side = Math.hypot(width, height) * 1.05;
-      p.downpour.anchor.set(0.5);
-      p.downpour.position.set(width / 2, height / 2);
-      p.downpour.width = side;
-      p.downpour.height = side;
-      p.downpour.tileScale.set(0.75);
-      p.downpour.rotation = Math.atan(RAIN_DRAWN_SLANT) - Math.atan(this.rainSlant * 1.15 + 0.03);
-      p.downpour.alpha = Math.min(1, storm) * 0.8;
-      p.downpour.tint = 0xdbe8f6;
-      p.downpour.tilePosition.x += RAIN_DRAWN_SLANT * RAIN_SPEED * 1.8 * move;
-      p.downpour.tilePosition.y += RAIN_SPEED * 1.8 * move;
-    }
-    // snow: two layers of fall at different sizes and speeds, and a few big flakes in front
-    p.snowFar.visible = snow + blizzard > 0.02;
-    p.snow.visible = p.snowFar.visible;
-    if (p.snow.visible) {
-      for (const [t, scale, vx, vy, a] of [[p.snowFar, 0.7, -10, 55, 0.7], [p.snow, 1.4, -25, 110, 0.85]] as const) {
-        t.width = width;
-        t.height = height;
-        t.tileScale.set(scale);
-        t.alpha = (snow + blizzard) * a;
-        // a blizzard drives the snow sideways, hard
-        t.tilePosition.x += (vx * snow - 900 * blizzard * scale) * move;
-        t.tilePosition.y += (vy * snow + 160 * blizzard * scale) * move;
-      }
-    }
-    const flakeCount = low ? Math.floor(p.flakes.length / 2) : p.flakes.length;
-    p.flakes.forEach((f, i) => {
-      f.sprite.visible = i < flakeCount && snow > 0.02;
-      if (!f.sprite.visible) return;
-      this.drift(f, -22, 70, width, height, move, 1);
-      f.sprite.alpha = 0.9 * snow;
-      f.sprite.rotation = this.time * (0.4 + f.p.r) * (i % 2 ? 1 : -1);
-      f.sprite.scale.set(0.6 + f.p.r * 0.7);
-    });
+  private updatePainted(p: NonNullable<WeatherLayer['painted']>, width: number, height: number, dt: number, move: number, low: boolean, still: boolean, rain: number): void {
     // fog drifting across
     p.fog.visible = this.amount.fog > 0.02;
     if (p.fog.visible) {
@@ -296,20 +379,17 @@ export class WeatherLayer {
       p.storm.tint = 0x9fb4d8;
       p.storm.alpha = this.amount.storm * 0.75;
     }
-    // raindrops landing
-    p.splashes.forEach((s, si) => {
-      s.sprite.visible = rain > 0.05 && !low && (si < SPLASHES * 0.45 || storm > 0.05);
-      if (!s.sprite.visible) return;
-      s.life += move * (1.6 + s.p.r);
-      if (s.life >= 1) {
-        s.life = 0;
-        s.p.x = (s.p.x * 997 + 0.381966 + this.time * 0.37) % 1;
-        s.p.y = (s.p.y * 991 + 0.618034 + this.time * 0.53) % 1;
+    // splashes where the rain lands: each grows and fades, then frees its sprite
+    for (const s of p.splashes) {
+      if (!s.sprite.visible) continue;
+      s.life += move * 2.2;
+      if (s.life >= 1 || low) {
+        s.sprite.visible = false;
+        continue;
       }
-      s.sprite.position.set(s.p.x * width, s.p.y * height);
       s.sprite.scale.set(0.45 + s.life * 0.75);
-      s.sprite.alpha = (1 - s.life) * 0.8 * Math.min(1, rain);
-    });
+      s.sprite.alpha = (1 - s.life) * 0.8 * Math.min(1, rain + 0.2);
+    }
     // fallen leaves blowing across in fall
     p.leaves.forEach((l, i) => {
       l.sprite.visible = this.leafAmount > 0.05;
@@ -351,58 +431,7 @@ export class WeatherLayer {
     // tumbling: a spin that changes pace, and a leaf turning edge-on now and then
     l.sprite.rotation += dt * (1.2 + 3.2 * r2) * (r3 > 0.5 ? 1 : -1) * (0.4 + gust);
     const turn = Math.abs(Math.cos(t * (0.9 + r4 * 1.6) + r2 * 9));
-    l.sprite.scale.set((0.75 + l.p.r * 0.6) * (0.55 + 0.45 * turn), (0.75 + l.p.r * 0.6));
-  }
-
-  /** move a pooled sprite by (vx, vy) pixels a second, wrapping at the screen edges, and put it there */
-  private drift(d: Drifter, vx: number, vy: number, width: number, height: number, dt: number, sway: number): void {
-    const speed = 0.8 + d.p.r * 0.4;
-    d.p.x = (((d.p.x + (vx * dt * speed) / width) % 1) + 1) % 1;
-    d.p.y = (((d.p.y + (vy * dt * speed) / height) % 1) + 1) % 1;
-    d.sprite.position.set(d.p.x * width + Math.sin(this.time * 1.2 + d.p.r * 20) * 10 * sway, d.p.y * height);
-  }
-
-  /** move the first `count` particles by (dx, dy) pixels a second, wrapping at the screen edges */
-  private advance(list: Particle[], count: number, dx: number, dy: number, width: number, height: number, dt: number, still: boolean): Particle[] {
-    const active = list.slice(0, count);
-    if (still) return active;
-    for (const p of active) {
-      const speed = 0.8 + p.r * 0.4;
-      p.x = (((p.x + (dx * dt * speed) / width) % 1) + 1) % 1;
-      p.y = (((p.y + (dy * dt * speed) / height) % 1) + 1) % 1;
-    }
-    return active;
-  }
-
-  private drawRain(g: Graphics, width: number, height: number, amount: number, dt: number, low: boolean, still: boolean): void {
-    const heavy = 1 + 1.4 * this.amount.storm;
-    const count = Math.min(this.rain.length, Math.round(COUNTS.rain * heavy * (low ? 0.5 : 1)));
-    for (const p of this.advance(this.rain, count, this.rainSlant * RAIN_SPEED, RAIN_SPEED * 0.8, width, height, dt, still)) {
-      const x = p.x * width;
-      const y = p.y * height;
-      const len = 12 + p.r * 14;
-      g.moveTo(x, y).lineTo(x + len * this.rainSlant, y + len).stroke({ width: 1.4, color: 0xc4d6ea, alpha: 0.5 * Math.min(1, amount) });
-    }
-  }
-
-  private drawSnow(g: Graphics, width: number, height: number, amount: number, dt: number, low: boolean, still: boolean): void {
-    const count = Math.round(COUNTS.snow * (low ? 0.5 : 1));
-    for (const p of this.advance(this.snow, count, -20, 70, width, height, dt, still)) {
-      const x = p.x * width;
-      const y = p.y * height;
-      const sway = Math.sin(this.time * 1.4 + p.r * 20) * 8;
-      g.circle(x + sway, y, 1.2 + p.r * 2.2).fill({ color: 0xf4f8ff, alpha: 0.85 * Math.min(1, amount) });
-    }
-  }
-
-  private drawBlizzard(g: Graphics, width: number, height: number, amount: number, dt: number, low: boolean, still: boolean): void {
-    const count = Math.round(COUNTS.blizzard * (low ? 0.5 : 1));
-    for (const p of this.advance(this.blizzard, count, -900, 220, width, height, dt, still)) {
-      const x = p.x * width;
-      const y = p.y * height;
-      const len = 18 + p.r * 30;
-      g.moveTo(x, y).lineTo(x + len, y - len * 0.22).stroke({ width: 1.6 + p.r * 1.6, color: 0xffffff, alpha: 0.6 * Math.min(1, amount) });
-    }
+    l.sprite.scale.set((0.75 + l.p.r * 0.6) * (0.55 + 0.45 * turn), 0.75 + l.p.r * 0.6);
   }
 
   private drawFog(g: Graphics, width: number, height: number, amount: number): void {

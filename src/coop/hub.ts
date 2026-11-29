@@ -79,7 +79,7 @@ export class CoopHub {
   private strikeReadyAt = 0;
   /** defenses paid for and sent, waiting for the hero's answer */
   private pendingDefends: { kind: 'turret' | 'wall'; x: number; y: number; cost: number }[] = [];
-  /** tech points the hero's boss kills have earned (nothing spends them yet) */
+  /** nutrients the hero's boss kills have earned; can be converted to nutrients */
   tech = 0;
   private overviewClock = 0;
   /** the last sky sent to the hero, and the seconds since any was sent (a late joiner gets it within a few seconds) */
@@ -216,6 +216,7 @@ export class CoopHub {
 
   /** the hero's harvest is a running total: pay the commander the difference, and read a drop as a new hero game */
   creditHarvest(total: number): void {
+    if (!Number.isFinite(total) || total < 0) return;
     if (this.harvestedSeen !== null) {
       if (total < this.harvestedSeen) this.harvestedSeen = 0;
       const gain = total - this.harvestedSeen;
@@ -263,6 +264,16 @@ export class CoopHub {
     return true;
   }
 
+  /** convert 1 earned tech point into nutrients for the commander */
+  spendTech(): boolean {
+    if (!this.linked || this.tech < 1) return false;
+    this.tech -= 1;
+    this.command({ type: 'gain', mold: this.opts.playerId, amount: COOP.techNutrients });
+    this.notice(`Converted 1 tech into ${COOP.techNutrients} nutrients`);
+    this.emit();
+    return true;
+  }
+
   /** send the hero to a front; one hero fights one front at a time */
   deploy(frontId: string): boolean {
     const f = this.fronts.find((x) => x.id === frontId);
@@ -307,6 +318,7 @@ export class CoopHub {
 
   /** the hero's kill bounty is a running total for the front: pay what is new */
   creditBounty(total: number): void {
+    if (!Number.isFinite(total) || total < 0) return;
     const d = this.deployed;
     if (!d) return;
     if (total > d.bounty) this.command({ type: 'gain', mold: this.opts.playerId, amount: total - d.bounty });

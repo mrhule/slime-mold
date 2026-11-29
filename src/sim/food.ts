@@ -1,23 +1,18 @@
-import { DX, DY, cellAt } from './grid';
+import { DX, DY, cellAt, isWalkable } from './grid';
 import { workingStoreHouses } from './buildings';
 import { addCell } from './network';
 import { moldOf } from './world';
-import { TICK_DT, Terrain } from './types';
+import { TICK_DT } from './types';
 import type { Building, CellIndex, Component, FoodSource, FoodType, MoldId, World } from './types';
 
-const walkable = (world: World, cell: CellIndex): boolean => {
-  const t = world.terrain[cell];
-  return t === Terrain.Open || t === Terrain.Rough;
-};
-
-/** Can a footprint of this type sit with its top-left at (x, y)? */
-export function canPlaceFood(world: World, type: FoodType, x: number, y: number): boolean {
+/** Can a footprint of this type sit with its top-left at (x, y) (and optionally on reachable ground)? */
+export function canPlaceFood(world: World, type: FoodType, x: number, y: number, reach?: Uint8Array): boolean {
   const spec = world.balance.foodTypes[type];
   if (x < 0 || y < 0 || x + spec.w > world.width || y + spec.h > world.height) return false;
   for (let yy = y; yy < y + spec.h; yy++) {
     for (let xx = x; xx < x + spec.w; xx++) {
       const c = cellAt(world.width, xx, yy);
-      if (!walkable(world, c) || (world.foodSourceId[c] as number) >= 0) return false;
+      if (!isWalkable(world.terrain, c) || (world.foodSourceId[c] as number) >= 0 || (reach && !reach[c])) return false;
     }
   }
   return true;

@@ -1,5 +1,5 @@
 import type { HudModel } from '../sim/types';
-import { reasonText } from './messages';
+import { fmtTime, reasonText } from './messages';
 
 export interface HudActions {
   onTogglePause(): void;
@@ -15,11 +15,6 @@ export interface HudClock {
   paused: boolean;
 }
 
-const fmtTime = (seconds: number): string => {
-  const s = Math.floor(seconds);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
-
 /** Comic-panel HUD (R19, FR-026) bound to a HudModel. Plain DOM, no framework. */
 const SEASON_NAMES = { spring: 'Spring', summer: 'Summer', fall: 'Fall', winter: 'Winter' } as const;
 const WEATHER_NAMES = { clear: 'Clear', rain: 'Rain', storm: 'Storm', fog: 'Fog', frost: 'Frost', snow: 'Snow', blizzard: 'Blizzard' } as const;
@@ -33,8 +28,7 @@ export class Hud {
   /** the time (ms) until which a first press of the burst button counts as armed */
   private burstArmedUntil = 0;
   private toastTimer = 0;
-  private narrTimer = 0;
-  private announceTimer = 0;
+  private readonly cardTimers: Record<'announce' | 'narr', number> = { announce: 0, narr: 0 };
   private rivalKey = '';
   private controlKey = '';
   private seasonKey = '';
@@ -239,8 +233,9 @@ export class Hud {
   /** the season and weather, with what they do to the economy in the tooltip */
   private renderSeason(hud: HudModel): void {
     const c = hud.climate;
-    const weather = c.weather === 'clear' ? '' : ` · ${WEATHER_NAMES[c.weather]}`;
-    const key = `${c.season}:${c.weather}:${Math.ceil(c.secondsLeft)}`;
+    const strength = c.intensity < 0.45 ? 'Light ' : c.intensity > 0.8 ? 'Heavy ' : '';
+    const weather = c.weather === 'clear' ? '' : ` · ${strength}${WEATHER_NAMES[c.weather]}`;
+    const key = `${c.season}:${c.weather}:${strength}:${Math.ceil(c.secondsLeft)}`;
     if (key === this.seasonKey) return;
     this.seasonKey = key;
     this.el.season!.textContent = `${SEASON_NAMES[c.season]}${weather}`;
@@ -280,35 +275,33 @@ export class Hud {
     this.toast(reasonText(reason));
   }
 
+  private showCard(card: HTMLElement, key: 'announce' | 'narr', seconds: number, fadeMs: number, restart = false): void {
+    card.classList.remove('out');
+    if (restart) {
+      // restart the pop-in animation when a second one comes up
+      card.hidden = true;
+      void card.offsetWidth;
+    }
+    card.hidden = false;
+    window.clearTimeout(this.cardTimers[key]);
+    this.cardTimers[key] = window.setTimeout(() => {
+      card.classList.add('out');
+      this.cardTimers[key] = window.setTimeout(() => (card.hidden = true), fadeMs);
+    }, seconds * 1000);
+  }
+
   /** a big popup in the middle of the screen for a moment that changes the game (first contact), then fading away */
   announce(heading: string, sub: string, seconds: number): void {
-    const card = this.el.announce!;
     this.el.announceHeading!.textContent = heading;
     this.el.announceSub!.textContent = sub;
-    card.classList.remove('out');
-    // restart the pop-in animation when a second one comes up
-    card.hidden = true;
-    void card.offsetWidth;
-    card.hidden = false;
-    window.clearTimeout(this.announceTimer);
-    this.announceTimer = window.setTimeout(() => {
-      card.classList.add('out');
-      this.announceTimer = window.setTimeout(() => (card.hidden = true), 1000);
-    }, seconds * 1000);
+    this.showCard(this.el.announce!, 'announce', seconds, 1000, true);
   }
 
   /** the narrator card: shown while a spoken sting plays, with bars that dance, then fading away */
   narrate(title: string, text: string, seconds: number): void {
-    const card = this.el.narration!;
     this.el.narrTitle!.textContent = title;
     this.el.narrText!.textContent = text;
-    card.classList.remove('out');
-    card.hidden = false;
-    window.clearTimeout(this.narrTimer);
-    this.narrTimer = window.setTimeout(() => {
-      card.classList.add('out');
-      this.narrTimer = window.setTimeout(() => (card.hidden = true), 1500);
-    }, seconds * 1000);
+    this.showCard(this.el.narration!, 'narr', seconds, 1500);
   }
 
   toast(message: string, seconds = 2): void {

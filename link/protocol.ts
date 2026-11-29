@@ -125,7 +125,7 @@ export function parseClientMsg(raw: string): ClientMsg | null {
   } catch {
     return null;
   }
-  if (!m || typeof m !== 'object') return null;
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
   switch (m.k) {
     case 'host':
       return isRole(m.role) && str(m.name, 24) ? { k: 'host', role: m.role, name: m.name } : null;
@@ -134,7 +134,7 @@ export function parseClientMsg(raw: string): ClientMsg | null {
         ? { k: 'join', code: normalizeCode(m.code), role: m.role, name: m.name, peer: m.peer }
         : null;
     case 'env':
-      return str(m.type, 40) && typeof m.seq === 'number' ? { k: 'env', type: m.type, body: m.body, seq: m.seq } : null;
+      return str(m.type, 40) && typeof m.seq === 'number' && Number.isFinite(m.seq) ? { k: 'env', type: m.type, body: m.body, seq: m.seq } : null;
     case 'leave':
       return { k: 'leave' };
     case 'ping':
@@ -142,4 +142,17 @@ export function parseClientMsg(raw: string): ClientMsg | null {
     default:
       return null;
   }
+}
+
+/** parse and validate one text frame from a relay server; null means ignore it */
+export function parseServerMsg(raw: unknown): ServerMsg | null {
+  if (typeof raw !== 'string') return null;
+  let m: unknown;
+  try {
+    m = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!m || typeof m !== 'object' || Array.isArray(m) || typeof (m as { k?: unknown }).k !== 'string') return null;
+  return m as ServerMsg;
 }

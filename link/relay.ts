@@ -1,4 +1,4 @@
-import { GRACE_MS, PROTOCOL_VERSION, makeRoomCode, type ClientMsg, type PeerInfo, type ServerMsg } from './protocol';
+import { GRACE_MS, PROTOCOL_VERSION, makeRoomCode, type ClientMsg, type PeerInfo, type ServerMsg } from './protocol.ts';
 
 /** one connection, whatever carries it (a WebSocket in the dev server, an in-memory pipe in tests) */
 export interface RelayConn {
@@ -72,6 +72,7 @@ export class Relay {
         return;
       }
       case 'join': {
+        if (this.conns.has(conn)) return conn.send({ k: 'error', reason: 'busy' });
         const room = this.rooms.get(msg.code);
         if (!room) {
           const n = (this.badJoins.get(conn) ?? 0) + 1;
@@ -82,7 +83,9 @@ export class Relay {
         }
         const old = msg.peer ? room.members.get(msg.peer) : undefined;
         if (old && old.droppedAt !== null) {
+          if (old.info.role !== msg.role) return conn.send({ k: 'error', reason: 'busy' });
           // the same peer coming back inside the grace period
+          this.badJoins.delete(conn);
           old.conn = conn;
           old.droppedAt = null;
           old.info.online = true;
@@ -91,8 +94,8 @@ export class Relay {
           this.broadcast(room, { k: 'peer', ev: 'rejoin', peer: old.info }, old.info.id);
           return;
         }
-        if (this.conns.has(conn)) return conn.send({ k: 'error', reason: 'busy' });
         if (room.members.size >= this.maxPeers) return conn.send({ k: 'error', reason: 'full' });
+        this.badJoins.delete(conn);
         const me = this.seat(room, conn, msg.role, msg.name);
         conn.send({ k: 'joined', code: room.code, me, peers: this.peers(room) });
         this.broadcast(room, { k: 'peer', ev: 'join', peer: me }, me.id);

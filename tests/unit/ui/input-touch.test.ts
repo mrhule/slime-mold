@@ -161,4 +161,50 @@ describe('touch placement: preview, then Confirm (FR-007)', () => {
     input.confirmPlacement();
     expect(sent).toEqual([]);
   });
+
+  it('first long-press on a building arms demolition and notifies, second long-press demolishes', () => {
+    const world = createRound({ runSeed: 3, roundNumber: 1 });
+    const cell = world.molds[0]!.core;
+    world.buildings.push({ id: 99, type: 'fortress', moldId: 1, cell, level: 1, destroyed: false } as never);
+    const listeners = new Map<string, (e: unknown) => void>();
+    const canvas = {
+      style: { touchAction: '' },
+      addEventListener: (n: string, f: (e: unknown) => void) => void listeners.set(n, f),
+      getBoundingClientRect: () => ({ left: 0, top: 0 }),
+      setPointerCapture: () => {},
+    } as unknown as HTMLCanvasElement;
+    const renderer = {
+      camera: { viewW: 800, viewH: 600, zoom: 1, screenToWorld: (sx: number, sy: number) => [sx, sy], worldToScreen: (wx: number, wy: number) => [wx, wy], pan: () => {}, zoomAt: () => {}, centerOn: () => {} },
+      coreWorldPosition: () => [0, 0],
+    };
+    const sent: Command[] = [];
+    let armed = 0;
+    const input = new InputController(canvas, renderer as never, () => world, (c) => sent.push(c), {
+      canAct: () => true,
+      togglePause: () => {},
+      setSpeed: () => {},
+      escape: () => {},
+      onDemolishArmed: () => armed++,
+    });
+    input.setTouch(true);
+    const x = (cell % world.width) * CELL + CELL / 2;
+    const y = Math.floor(cell / world.width) * CELL + CELL / 2;
+    const realNow = performance.now;
+    try {
+      listeners.get('pointerdown')?.({ pointerType: 'touch', pointerId: 1, clientX: x, clientY: y, timeStamp: 0, button: 0, shiftKey: false, preventDefault: () => {} });
+      performance.now = () => 700;
+      input.update(0.016);
+      listeners.get('pointerup')?.({ pointerType: 'touch', pointerId: 1, clientX: x, clientY: y, timeStamp: 800, button: 0, shiftKey: false, preventDefault: () => {} });
+      expect(armed).toBe(1);
+      expect(sent).toEqual([]);
+
+      listeners.get('pointerdown')?.({ pointerType: 'touch', pointerId: 1, clientX: x, clientY: y, timeStamp: 1000, button: 0, shiftKey: false, preventDefault: () => {} });
+      performance.now = () => 1700;
+      input.update(0.016);
+      listeners.get('pointerup')?.({ pointerType: 'touch', pointerId: 1, clientX: x, clientY: y, timeStamp: 1800, button: 0, shiftKey: false, preventDefault: () => {} });
+      expect(sent).toEqual([{ type: 'demolishBuilding', mold: 1, cell }]);
+    } finally {
+      performance.now = realNow;
+    }
+  });
 });

@@ -19,22 +19,10 @@ export function pickDropType(world: Readonly<World>, rng: Rng): FoodType {
   return 'breadCrumb';
 }
 
-/** ticks until the next announcement: dropInterval plus or minus dropJitter seconds */
-export function nextDropDelay(world: Readonly<World>, rng: Rng): number {
+/** ticks until the next announcement: dropInterval (scaled for the first drop) plus or minus dropJitter seconds */
+export function nextDropDelay(world: Readonly<World>, rng: Rng, scale = 1): number {
   const b = world.balance;
-  return Math.max(1, Math.round((b.dropInterval + rng.jitter(b.dropJitter)) / TICK_DT));
-}
-
-/** the first announcement comes a little earlier than the usual interval */
-export function firstDropTick(world: Readonly<World>, rng: Rng): number {
-  return Math.max(1, Math.round((world.balance.dropInterval * 0.6 + rng.jitter(world.balance.dropJitter)) / TICK_DT));
-}
-
-function footprintReachable(world: World, x: number, y: number, fw: number, fh: number): boolean {
-  for (let yy = y; yy < y + fh; yy++) {
-    for (let xx = x; xx < x + fw; xx++) if (!world.reachable[yy * world.width + xx]) return false;
-  }
-  return true;
+  return Math.max(1, Math.round((b.dropInterval * scale + rng.jitter(b.dropJitter)) / TICK_DT));
 }
 
 /** pick a spot where a drop of this type fits on walkable, reachable ground away from other drops */
@@ -44,7 +32,7 @@ function pickSpot(world: World, type: FoodType, rng: Rng): { x: number; y: numbe
   for (let attempt = 0; attempt < 80; attempt++) {
     const x = 2 + rng.int(world.width - 4 - spec.w);
     const y = 2 + rng.int(world.height - 4 - spec.h);
-    if (!canPlaceFood(world, type, x, y) || !footprintReachable(world, x, y, spec.w, spec.h)) continue;
+    if (!canPlaceFood(world, type, x, y, world.reachable)) continue;
     const near = pending.some((d) => Math.abs((d.cell % world.width) - x) < 10 && Math.abs(Math.floor(d.cell / world.width) - y) < 10);
     if (!near) return { x, y };
   }

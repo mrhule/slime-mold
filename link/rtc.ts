@@ -1,6 +1,6 @@
 import type { Transport } from './client';
 import { MemoryTransport } from './memory';
-import { parseClientMsg, type ClientMsg, type ServerMsg } from './protocol';
+import { parseClientMsg, parseServerMsg, type ClientMsg, type ServerMsg } from './protocol';
 import { Relay, type RelayConn } from './relay';
 
 /**
@@ -27,6 +27,10 @@ export interface Pairing {
 }
 
 const PREFIX = 'SM1.';
+const MAX_PAIR_TEXT = 16_384;
+const MAX_PAIR_BYTES = 32_768;
+const MAX_SDP_LEN = 24_000;
+const MAX_INVITES = 16;
 
 const toB64 = (b: Uint8Array): string => {
   let s = '';
@@ -38,10 +42,33 @@ const fromB64 = (s: string): Uint8Array => {
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 };
 
-async function pipe(bytes: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<Uint8Array> {
+async function pipe(bytes: Uint8Array, stream: CompressionStream | DecompressionStream, maxBytes?: number): Promise<Uint8Array> {
   const w = stream.writable.getWriter();
   w.write(bytes as BufferSource).then(() => w.close()).catch(() => {}); // a bad block fails on the read side below
-  return new Uint8Array(await new Response(stream.readable).arrayBuffer());
+  const reader = stream.readable.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (maxBytes !== undefined && total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error('size limit exceeded');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.byteLength;
+  }
+  return out;
 }
 
 /** turn a pairing into a short block of text that survives copy and paste */
@@ -52,13 +79,32 @@ export async function pack(p: Pairing): Promise<string> {
 
 export async function unpack(text: string): Promise<Pairing> {
   const bad = new Error('That code is not valid. Copy the whole block.');
+  if (text.length > MAX_PAIR_TEXT * 2) throw bad;
   const t = text.replace(/\s+/g, '');
-  if (!t.startsWith(PREFIX)) throw bad;
+  if (!t.startsWith(PREFIX) || t.length > MAX_PAIR_TEXT) throw bad;
   try {
-    const raw = await pipe(fromB64(t.slice(PREFIX.length)), new DecompressionStream('deflate-raw'));
-    const p = JSON.parse(new TextDecoder().decode(raw)) as Pairing;
-    if (p.v !== 1 || !p.desc || (p.desc.type !== 'offer' && p.desc.type !== 'answer') || typeof p.desc.sdp !== 'string') throw bad;
-    return p;
+    const raw = await pipe(fromB64(t.slice(PREFIX.length)), new DecompressionStream('deflate-raw'), MAX_PAIR_BYTES);
+    const parsed = JSON.parse(new TextDecoder().decode(raw)) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw bad;
+    const p = parsed as Record<string, unknown>;
+    const desc = p.desc as Record<string, unknown> | undefined;
+    if (
+      p.v !== 1 ||
+      !desc ||
+      typeof desc !== 'object' ||
+      Array.isArray(desc) ||
+      (desc.type !== 'offer' && desc.type !== 'answer') ||
+      typeof desc.sdp !== 'string' ||
+      desc.sdp.length > MAX_SDP_LEN ||
+      (p.code !== undefined && (typeof p.code !== 'string' || p.code.length === 0 || p.code.length > 8))
+    ) {
+      throw bad;
+    }
+    return {
+      v: 1,
+      ...(typeof p.code === 'string' ? { code: p.code } : {}),
+      desc: { type: desc.type, sdp: desc.sdp },
+    };
   } catch {
     throw bad;
   }
@@ -71,7 +117,7 @@ export function bridge(relay: Relay, ch: Channel): RelayConn {
     close: () => ch.close(),
   };
   ch.onmessage = (e) => {
-    const msg = parseClientMsg(String(e.data));
+    const msg = typeof e.data === 'string' ? parseClientMsg(e.data) : null;
     if (msg) relay.handle(conn, msg);
     else conn.send({ k: 'error', reason: 'bad-message' });
   };
@@ -111,8 +157,12 @@ export class RtcHub {
   }
 
   async invite(code: string): Promise<Invite> {
+    if (this.pcs.size >= MAX_INVITES) throw new Error('Too many pending invites');
     const pc = new RTCPeerConnection(rtcConfig);
     this.pcs.add(pc);
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'closed' || pc.connectionState === 'failed') this.pcs.delete(pc);
+    };
     bridge(this.relay, pc.createDataChannel('link') as unknown as Channel);
     await pc.setLocalDescription(await pc.createOffer());
     await gathered(pc);
@@ -148,7 +198,10 @@ class RtcClientTransport implements Transport {
       pc.ondatachannel = (e) => {
         const ch = e.channel;
         this.ch = ch;
-        ch.onmessage = (m) => { try { this.onmessage(JSON.parse(String(m.data))); } catch { /* ignore a bad frame */ } };
+        ch.onmessage = (m) => {
+          const msg = parseServerMsg(m.data);
+          if (msg) this.onmessage(msg);
+        };
         ch.onclose = () => this.onclose();
         const ready = () => { clearTimeout(timer); resolve(); };
         if (ch.readyState === 'open') ready();

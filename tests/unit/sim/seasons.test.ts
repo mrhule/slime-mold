@@ -5,7 +5,7 @@ import { applyCommand } from '../../../src/sim/commands';
 import { Run } from '../../../src/game/run';
 import { createRound } from '../../../src/sim';
 import { readHud } from '../../../src/sim/hud';
-import { nextSeasonOffset, seasonStatus } from '../../../src/sim/seasons';
+import { nextSeasonOffset, seasonStatus, weatherStrength } from '../../../src/sim/seasons';
 import { stateHash } from '../../../src/sim/hash';
 import { step } from '../../../src/sim/step';
 import { assertInvariants } from '../../../src/sim/world';
@@ -19,7 +19,8 @@ const run = (world: Parameters<typeof step>[0], ticks: number): void => {
 type TestWorld = ReturnType<typeof createWorldWithMold>['world'];
 const withWeather = (world: TestWorld, kind: Weather): void => {
   // hold one kind of weather for the whole test
-  world.weather = { kind, untilTick: Number.MAX_SAFE_INTEGER };
+  // a spell far from either end of its span, so it is at its strongest (peak 1)
+  world.weather = { kind, untilTick: 1_000_000, startTick: -1_000_000, peak: 1, intensity: 1 };
 };
 const inSeason = (world: TestWorld, season: Season): void => {
   world.seasonOffset = ['spring', 'summer', 'fall', 'winter'].indexOf(season) * LEN;
@@ -27,7 +28,7 @@ const inSeason = (world: TestWorld, season: Season): void => {
 };
 
 describe('the season clock', () => {
-  it('runs spring, summer, fall, winter for 120 seconds each and then starts over', () => {
+  it('runs spring, summer, fall, winter for 180 seconds each and then starts over', () => {
     const { world } = createWorldWithMold();
     const seen: Season[] = [];
     for (let s = 0; s < 8 * LEN - 15; s += 15) {
@@ -41,7 +42,7 @@ describe('the season clock', () => {
   it('starts in spring and reports how long is left of the season', () => {
     const { world } = createWorldWithMold();
     expect(seasonStatus(world).season).toBe('spring');
-    expect(LEN).toBe(120);
+    expect(LEN).toBe(180);
     expect(seasonStatus(world).secondsLeft).toBeCloseTo(LEN);
     run(world, 30 * SECOND);
     expect(seasonStatus(world).secondsLeft).toBeCloseTo(LEN - 30);
@@ -83,10 +84,10 @@ describe('the season clock', () => {
       },
     });
     r.start();
-    for (let i = 0; i < 130 * SECOND; i++) step(r.world);
+    for (let i = 0; i < (LEN + 10) * SECOND; i++) step(r.world);
     r.finishRound('victory');
     r.nextRound();
-    expect(offsets[1]).toBeCloseTo(130);
+    expect(offsets[1]).toBeCloseTo(LEN + 10);
     expect(seasonStatus(r.world).season).toBe('summer');
     r.finishRound('defeat');
     r.newRun();
@@ -125,6 +126,61 @@ describe('the weather', () => {
     const c = createRound({ runSeed: 12, roundNumber: 1 });
     expect(kinds(c)).not.toBe(kinds(createRound({ runSeed: 11, roundNumber: 1 })));
   }, 60_000);
+
+  it('spells last between 6 and 30 seconds and differ in length', () => {
+    const { world } = createWorldWithMold();
+    const lengths = new Set<number>();
+    let start = -1;
+    for (let t = 0; t < 12 * 180 * SECOND; t++) {
+      step(world);
+      if (world.weather.startTick !== start) {
+        start = world.weather.startTick;
+        const seconds = (world.weather.untilTick - world.weather.startTick) / SECOND;
+        expect(seconds).toBeGreaterThanOrEqual(6 - 0.1);
+        expect(seconds).toBeLessThanOrEqual(30 + 0.1);
+        lengths.add(Math.round(seconds));
+      }
+    }
+    expect(lengths.size).toBeGreaterThan(8);
+  }, 60_000);
+
+  it('every spell has its own strength, which swells in the middle and eases off at the ends', () => {
+    const { world } = createWorldWithMold();
+    const peaks = new Set<number>();
+    for (let t = 0; t < 6 * 180 * SECOND; t++) {
+      step(world);
+      peaks.add(Math.round(world.weather.peak * 20));
+      const { min, max, edge } = defaultBalance.seasons.strength;
+      expect(world.weather.peak).toBeGreaterThanOrEqual(min - 1e-9);
+      expect(world.weather.peak).toBeLessThanOrEqual(max + 1e-9);
+      if (world.weather.kind !== 'clear') expect(world.weather.intensity).toBeLessThanOrEqual(world.weather.peak + 1e-9);
+      if (world.weather.kind !== 'clear') expect(world.weather.intensity).toBeGreaterThanOrEqual(world.weather.peak * edge - 1e-9);
+    }
+    expect(peaks.size).toBeGreaterThan(6);
+    // across one spell: weakest at the ends, strongest in the middle
+    const w = createWorldWithMold().world;
+    w.weather = { kind: 'rain', untilTick: 1000, startTick: 0, peak: 0.8, intensity: 0 };
+    const at = (tick: number): number => {
+      w.tick = tick;
+      return weatherStrength(w);
+    };
+    expect(at(0)).toBeCloseTo(0.8 * defaultBalance.seasons.strength.edge);
+    expect(at(500)).toBeCloseTo(0.8);
+    expect(at(250)).toBeGreaterThan(at(0));
+    expect(at(250)).toBeLessThan(at(500));
+  }, 60_000);
+
+  it('a weaker spell changes the economy less than a stronger one', () => {
+    const effect = (peak: number): number => {
+      const { world } = createWorldWithMold();
+      world.weather = { kind: 'blizzard', untilTick: 1_000_000, startTick: -1_000_000, peak, intensity: 0 };
+      run(world, 2);
+      return world.climate.vision;
+    };
+    expect(effect(1)).toBeCloseTo(0.5);
+    expect(effect(0.5)).toBeCloseTo(0.75);
+    expect(effect(0.2)).toBeGreaterThan(effect(0.5));
+  });
 
   it('reports the season and weather to the HUD', () => {
     const { world, mold } = createWorldWithMold();

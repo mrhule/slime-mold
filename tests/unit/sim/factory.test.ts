@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultBalance } from '../../../src/config/balance';
 import { applyCommand } from '../../../src/sim/commands';
-import { capOf, demolishBuilding, placeBuilding, recomputeFeed, recomputeSupply, storeCover, upgradeBuilding } from '../../../src/sim/buildings';
+import { buildingCover, capOf, demolishBuilding, placeBuilding, recomputeFeed, recomputeSupply, upgradeBuilding } from '../../../src/sim/buildings';
 import { fadeStrays } from '../../../src/sim/fade';
 import { addMold } from '../../../src/sim/molds';
 import { addCell } from '../../../src/sim/network';
@@ -46,11 +46,11 @@ describe('factory upgrades', () => {
     const at = cells[10] as number;
     expect(placeBuilding(world, mold.id, 'storehouse', at)).toEqual({ ok: true });
     comp.pool = 200;
-    const before = storeCover(world, at).length;
+    const before = buildingCover(world, 'storehouse', at).length;
     expect(upgradeBuilding(world, mold.id, at)).toEqual({ ok: true });
     expect(world.buildings[0]!.level).toBe(2);
     expect(comp.pool).toBeCloseTo(200 - (spec.upgradeCost[0] as number), 6);
-    expect(storeCover(world, at).length).toBeGreaterThan(before);
+    expect(buildingCover(world, 'storehouse', at).length).toBeGreaterThan(before);
     expect(upgradeBuilding(world, mold.id, at)).toEqual({ ok: true });
     expect(upgradeBuilding(world, mold.id, at)).toEqual({ ok: false, reason: 'max-level' });
   });

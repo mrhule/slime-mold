@@ -34,6 +34,8 @@ export function stateHash(world: World): number {
   h.num(world.tick);
   h.num(world.seasonOffset);
   h.num(world.weather.untilTick);
+  h.num(world.weather.startTick);
+  h.num(Math.round(world.weather.peak * 1000));
   h.num(world.weather.kind.length * 31 + world.weather.kind.charCodeAt(0));
   h.array(world.terrain);
   h.array(world.owner);

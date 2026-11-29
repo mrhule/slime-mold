@@ -332,7 +332,6 @@ function paintProps(world: Readonly<World>, ctx: CanvasRenderingContext2D, paint
   const litter = painted.sprites.litter ?? [];
   const twigs = painted.sprites.twigs ?? [];
   const rocks = [...(painted.sprites.rocks ?? []), ...(painted.sprites['rocks-moss'] ?? [])];
-  const trees = painted.sprites.trees ?? [];
   const landmarks = painted.sprites.landmarks ?? [];
   const wood = painted.sprites.wood ?? [];
   const life = painted.sprites['floor-life'] ?? [];
@@ -364,9 +363,9 @@ function paintProps(world: Readonly<World>, ctx: CanvasRenderingContext2D, paint
   const pick = (list: ArtSprite[], cx: number, cy: number, salt: number): ArtSprite => list[Math.floor(hash2(cx, cy, world.seed + salt) * list.length)] as ArtSprite;
   const pile = (cx: number, cy: number): ArtSprite => {
     const roll = hash2(cx, cy, world.seed + 87);
-    if (roll < 0.14 && trees.length > 0) return pick(trees, cx, cy, 88);
-    if (roll < 0.22 && landmarks.length > 0) return pick(landmarks, cx, cy, 89);
-    if (roll < 0.3 && wood.length > 0) return pick(wood, cx, cy, 90);
+    // (trees are not here: they are big and change with the seasons, so the seasonal layer places them)
+    if (roll < 0.1 && landmarks.length > 0) return pick(landmarks, cx, cy, 89);
+    if (roll < 0.18 && wood.length > 0) return pick(wood, cx, cy, 90);
     return pick(rocks, cx, cy, 82);
   };
   // cover each obstacle cell with a rock: raster order, each rock marking the cells it hides

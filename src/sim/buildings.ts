@@ -137,17 +137,22 @@ export function demolishBuilding(world: World, moldId: MoldId, cell: CellIndex):
     const extra = (upgradeSpec(world, b.type)?.upgradeCost ?? []).slice(0, b.level - 1).reduce((a, c) => a + c, 0);
     comp.pool += (spec.cost + extra) * world.balance.demolishRefund;
   }
+  destroyBuilding(world, b, true);
+  return { ok: true };
+}
+
+/** Mark `b` destroyed, clear it from its cell, emit the event, and refresh building-driven fields. */
+export function destroyBuilding(world: World, b: Building, updateFeed = false): void {
   b.destroyed = true;
-  world.buildingAt[cell] = -1;
-  world.events.push({ type: 'buildingDestroyed', id: b.id, building: b.type, mold: moldId, cell });
+  world.buildingAt[b.cell] = -1;
+  world.events.push({ type: 'buildingDestroyed', id: b.id, building: b.type, mold: b.moldId, cell: b.cell });
   if (b.type === 'fortress') recomputeBoost(world); // its bonus ends at once
   if (b.type === 'collector') repower(world); // and so does a collector's power
   if (b.type === 'storehouse') {
     clampPools(world); // its cap ends at once
     recomputeSupply(world); // and so does its boost
-    recomputeFeed(world); // and its reach, so veins only it fed start their clock
+    if (updateFeed) recomputeFeed(world); // and its reach, so veins only it fed start their clock
   }
-  return { ok: true };
 }
 
 /** the live building standing on a cell, if any */
@@ -170,9 +175,9 @@ export function buildingUpkeep(world: Readonly<World>, compId: number): number {
   return sum;
 }
 
-/** Is this fortress working? It stops while its piece cannot pay upkeep (FR-011). */
-export function fortressWorking(world: Readonly<World>, b: Building): boolean {
-  if (b.destroyed || b.type !== 'fortress') return false;
+/** Is this fortress or collector working? It stops while its piece cannot pay upkeep (FR-011). */
+export function buildingWorking(world: Readonly<World>, b: Building, type: 'fortress' | 'collector'): boolean {
+  if (b.destroyed || b.type !== type) return false;
   const comp = world.components.get(world.component[b.cell] as number);
   return !!comp && !comp.unpaid;
 }
@@ -180,7 +185,7 @@ export function fortressWorking(world: Readonly<World>, b: Building): boolean {
 /**
  * The cells a building at `start` strengthens along the vein network it is wired into, and how
  * much: fading linearly with distance along the veins (not through the air), from `bonus` at the
- * building to nothing at `reach` cells. Shared by fortresses and store houses.
+ * building to nothing at `reach` cells. Shared by fortresses, collectors, store houses and relays.
  */
 export function veinCover(world: Readonly<World>, start: CellIndex, reach: number, bonus: number): { cell: CellIndex; bonus: number }[] {
   const w = world.width;
@@ -204,17 +209,39 @@ export function veinCover(world: Readonly<World>, start: CellIndex, reach: numbe
   return out;
 }
 
-/** Is this collector working? It stops while its piece cannot pay upkeep, like a fortress. */
-export function collectorWorking(world: Readonly<World>, b: Building): boolean {
-  if (b.destroyed || b.type !== 'collector') return false;
-  const comp = world.components.get(world.component[b.cell] as number);
-  return !!comp && !comp.unpaid;
+/** The cells a building at `start` covers along its veins and by how much (storehouse, fortress, collector or relay). */
+export function buildingCover(
+  world: Readonly<World>,
+  type: 'storehouse' | 'fortress' | 'collector' | 'relay',
+  start: CellIndex,
+): { cell: CellIndex; bonus: number }[] {
+  if (type === 'storehouse') return veinCover(world, start, reachOf(world, buildingOn(world, start)), world.balance.buildings.storehouse.bonus);
+  if (type === 'relay') return veinCover(world, start, reachOf(world, buildingOn(world, start)), 1);
+  const spec = world.balance.buildings[type];
+  return veinCover(world, start, spec.reach, spec.bonus);
 }
 
-/** The cells a collector at `start` powers along its veins, and how much (a fraction of extra output). */
-export function collectorCover(world: Readonly<World>, start: CellIndex): { cell: CellIndex; bonus: number }[] {
-  const spec = world.balance.buildings.collector;
-  return veinCover(world, start, spec.reach, spec.bonus);
+function recomputeField(
+  world: World,
+  type: 'collector' | 'fortress',
+  field: Float32Array,
+  activeKey: 'powerActive' | 'boostActive',
+  usePower: boolean,
+): void {
+  const spec = world.balance.buildings[type];
+  let any = false;
+  for (const b of world.buildings) if (b.type === type && !b.destroyed) any = true;
+  if (!any && !world[activeKey]) return;
+  field.fill(1);
+  world[activeKey] = false;
+  for (const b of world.buildings) {
+    if (!buildingWorking(world, b, type)) continue;
+    world[activeKey] = true;
+    const scale = usePower ? (world.power[b.cell] as number) : 1;
+    for (const { cell, bonus } of buildingCover(world, type, b.cell)) {
+      field[cell] = Math.min(1 + spec.stackCap, (field[cell] as number) + bonus * scale);
+    }
+  }
 }
 
 /**
@@ -223,19 +250,7 @@ export function collectorCover(world: Readonly<World>, start: CellIndex): { cell
  * the multiplier standing on their cells.
  */
 export function recomputePower(world: World): void {
-  const spec = world.balance.buildings.collector;
-  let any = false;
-  for (const b of world.buildings) if (b.type === 'collector' && !b.destroyed) any = true;
-  if (!any && !world.powerActive) return;
-  world.power.fill(1);
-  world.powerActive = false;
-  for (const b of world.buildings) {
-    if (!collectorWorking(world, b)) continue;
-    world.powerActive = true;
-    for (const { cell, bonus } of collectorCover(world, b.cell)) {
-      world.power[cell] = Math.min(1 + spec.stackCap, (world.power[cell] as number) + bonus);
-    }
-  }
+  recomputeField(world, 'collector', world.power, 'powerActive', false);
 }
 
 /** a collector came or went: the multipliers that read its power change at once */
@@ -245,31 +260,13 @@ function repower(world: World): void {
   recomputeSupply(world);
 }
 
-/** The cells a fortress at `start` strengthens (FR-010, FR-012). */
-export function fortressCover(world: Readonly<World>, start: CellIndex): { cell: CellIndex; bonus: number }[] {
-  const spec = world.balance.buildings.fortress;
-  return veinCover(world, start, spec.reach, spec.bonus);
-}
-
 /**
  * Rebuild the combat strength multiplier from the working fortresses: each adds its taper
  * to the cells its veins reach, capped at +`stackCap` in total. Cheap enough to run every tick (a
  * handful of factories, each covering at most a few hundred cells).
  */
 export function recomputeBoost(world: World): void {
-  const spec = world.balance.buildings.fortress;
-  let any = false;
-  for (const b of world.buildings) if (b.type === 'fortress' && !b.destroyed) any = true;
-  if (!any && !world.boostActive) return;
-  world.boost.fill(1);
-  world.boostActive = false;
-  for (const b of world.buildings) {
-    if (!fortressWorking(world, b)) continue;
-    world.boostActive = true;
-    for (const { cell, bonus } of fortressCover(world, b.cell)) {
-      world.boost[cell] = Math.min(1 + spec.stackCap, (world.boost[cell] as number) + bonus * (world.power[b.cell] as number));
-    }
-  }
+  recomputeField(world, 'fortress', world.boost, 'boostActive', true);
 }
 
 /** live store houses in a piece that count: they stand and the piece can pay its upkeep (S3) */
@@ -304,12 +301,6 @@ export function clampPools(world: World): void {
     comp.full = full;
     comp.cap = cap;
   }
-}
-
-/** The cells a store house at `start` boosts for growth and harvest, with their bonus (FR-020). */
-export function storeCover(world: Readonly<World>, start: CellIndex): { cell: CellIndex; bonus: number }[] {
-  const spec = world.balance.buildings.storehouse;
-  return veinCover(world, start, reachOf(world, buildingOn(world, start)), spec.bonus);
 }
 
 /** What the placement ghost shows: the verdict plus, for valid spots, what it would do (003). */
@@ -351,7 +342,7 @@ export function recomputeSupply(world: World): void {
     else b.boosting = comp.pool >= (b.boosting ? spec.lowStock : spec.lowStock * 1.25);
     if (!b.boosting) continue;
     world.supplyActive = true;
-    for (const { cell, bonus } of storeCover(world, b.cell)) {
+    for (const { cell, bonus } of buildingCover(world, 'storehouse', b.cell)) {
       world.supply[cell] = Math.min(1 + spec.stackCap, (world.supply[cell] as number) + bonus * (world.power[b.cell] as number));
     }
   }
@@ -408,14 +399,9 @@ export function recomputeFeed(world: World): void {
   }
   for (const b of world.buildings) {
     if (b.destroyed) continue;
-    if (b.type === 'relay') {
-      // a relay carries supply as long as its piece can pay upkeep; it needs no stock
-      const relayReach = reachOf(world, b);
-      const comp = world.components.get(world.component[b.cell] as number);
-      if (comp && !comp.unpaid) for (const { cell, bonus } of veinCover(world, b.cell, 1.5 * relayReach, 1)) take(cell, feedAt(world, (1 - bonus) * 1.5 * relayReach, relayReach));
-      continue;
-    }
-    if (b.type !== 'storehouse' || !b.boosting) continue;
+    const comp = b.type === 'relay' ? world.components.get(world.component[b.cell] as number) : undefined;
+    const active = b.type === 'relay' ? !!comp && !comp.unpaid : b.type === 'storehouse' && b.boosting;
+    if (!active) continue;
     const reach = reachOf(world, b);
     // veinCover tapers 1 -> 0 over its reach, so ask for one and a half reaches and turn each value back into a distance
     for (const { cell, bonus } of veinCover(world, b.cell, 1.5 * reach, 1)) take(cell, feedAt(world, (1 - bonus) * 1.5 * reach, reach));
@@ -439,7 +425,7 @@ export function drainStoreHouses(world: World): void {
 }
 
 /** nutrients stored across all of a mold's pieces */
-export function storeStock(world: Readonly<World>, moldId: MoldId): number {
+export function storedNutrients(world: Readonly<World>, moldId: MoldId): number {
   let sum = 0;
   for (const c of world.components.values()) if (c.moldId === moldId) sum += c.pool;
   return sum;

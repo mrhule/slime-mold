@@ -1,6 +1,6 @@
-import { capOf } from './buildings';
+import { capOf, storedNutrients } from './buildings';
 import { DX, DY } from './grid';
-import { removeCellAndSplit } from './network';
+import { killCell } from './network';
 import { moldOf } from './world';
 import type { CellIndex, Component, MoldId, World } from './types';
 
@@ -13,9 +13,8 @@ export const FRONT_SWING_CELLS = 10;
  * Returns how much was taken.
  */
 export function spendNutrients(world: World, moldId: MoldId, amount: number, partial: boolean): number {
-  if (!(amount > 0)) return 0;
-  let total = 0;
-  for (const c of world.components.values()) if (c.moldId === moldId) total += c.pool;
+  if (!Number.isFinite(amount) || !(amount > 0)) return 0;
+  const total = storedNutrients(world, moldId);
   if (total <= 0 || (!partial && total < amount)) return 0;
   const take = Math.min(amount, total);
   for (const c of world.components.values()) if (c.moldId === moldId) c.pool -= (c.pool / total) * take;
@@ -73,7 +72,7 @@ export function shiftFront(world: World, moldId: MoldId, rival: MoldId, cells: n
 
 /** nutrients arriving from outside (the hero's harvest): into the biggest piece, up to what it can hold */
 export function gainNutrients(world: World, moldId: MoldId, amount: number): void {
-  if (!(amount > 0)) return;
+  if (!Number.isFinite(amount) || !(amount > 0)) return;
   let best: Component | null = null;
   for (const c of world.components.values()) if (c.moldId === moldId && (!best || c.pool > best.pool)) best = c;
   if (best) best.pool = Math.min(capOf(world, best), best.pool + amount);
@@ -84,8 +83,6 @@ function swing(world: World, victim: MoldId, winner: MoldId, count: number): voi
   if (moldOf(world, victim).status !== 'alive' || moldOf(world, winner).status !== 'alive') return;
   for (const cell of contactCells(world, victim, winner).slice(0, count)) {
     if (world.owner[cell] !== victim) continue;
-    world.events.push({ type: 'cellDied', cell, mold: victim, by: winner });
-    moldOf(world, victim).stats.cellsDestroyed++;
-    removeCellAndSplit(world, cell);
+    killCell(world, cell, winner);
   }
 }

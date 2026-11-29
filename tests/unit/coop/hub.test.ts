@@ -288,4 +288,14 @@ describe('the zoomed arena: tools, pay and refund', () => {
     await settle();
     expect(s.heard.some((e) => e.type === 'overview')).toBe(true);
   });
+
+  it('spends earned tech points to gain nutrients when linked', async () => {
+    const s = await ready();
+    expect(s.hub.spendTech()).toBe(false);
+    s.hub.tech = 2;
+    s.commands.length = 0;
+    expect(s.hub.spendTech()).toBe(true);
+    expect(s.hub.tech).toBe(1);
+    expect(gains(s)).toEqual([150]);
+  });
 });

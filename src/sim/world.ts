@@ -103,7 +103,7 @@ export function createWorld(
     nextDropTick: Number.MAX_SAFE_INTEGER,
     season: 'spring',
     seasonOffset: 0,
-    weather: { kind: 'clear', untilTick: 0 },
+    weather: { kind: 'clear', untilTick: 0, startTick: 0, peak: 1, intensity: 0 },
     climate: { growth: 1, upkeep: 1, collector: 1, pool: 1, vision: 1 },
     nextTargetId: 1,
     reachableCells: 0,

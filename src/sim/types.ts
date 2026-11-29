@@ -303,7 +303,7 @@ export interface HudModel {
   zones: { exploreMax: number; warMin: number };
   mapControl: number;
   /** the time of year: the season, the weather, and seconds left of the season */
-  climate: { season: Season; weather: Weather; secondsLeft: number; effects: ClimateEffects };
+  climate: { season: Season; weather: Weather; intensity: number; secondsLeft: number; effects: ClimateEffects };
   /** the control that wins right now: it eases down in a long round */
   winControl: number;
   /** the spore burst: whether it can be used, and the bloom's clock once it has been */
@@ -468,7 +468,7 @@ export interface World {
   season: Season;
   seasonOffset: number;
   /** the weather now and the tick it ends */
-  weather: { kind: Weather; untilTick: number };
+  weather: { kind: Weather; untilTick: number; startTick: number; peak: number; intensity: number };
   /** what the season and weather do to the economy right now; worked out every tick, never saved */
   climate: ClimateEffects;
   nextTargetId: number;

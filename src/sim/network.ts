@@ -1,4 +1,4 @@
-import { clampPools, recomputeBoost, recomputePower, recomputeSupply } from './buildings';
+import { destroyBuilding } from './buildings';
 import { DX, DY, dirBetween, edgeSlot, neighbor, popcount8 } from './grid';
 import { moldOf } from './world';
 import type { Building, CellIndex, Component, MoldId, World } from './types';
@@ -100,27 +100,22 @@ export function removeCell(world: World, cell: CellIndex): void {
     if (comp.cells.length === 0) world.components.delete(compId);
   }
   const buildingId = world.buildingAt[cell] as number;
-  if (buildingId >= 0) {
-    const building = world.buildings[buildingId] as Building;
-    building.destroyed = true;
-    world.buildingAt[cell] = -1;
-    world.events.push({ type: 'buildingDestroyed', id: building.id, building: building.type, mold: moldId, cell });
-    if (building.type === 'fortress') recomputeBoost(world); // its bonus ends at once
-    if (building.type === 'collector') {
-      recomputePower(world); // and a collector's power
-      recomputeBoost(world);
-      recomputeSupply(world);
-    }
-    if (building.type === 'storehouse') {
-      clampPools(world); // its cap ends at once
-      recomputeSupply(world); // and so does its boost
-    }
-  }
+  if (buildingId >= 0) destroyBuilding(world, world.buildings[buildingId] as Building);
   world.owner[cell] = 0;
   world.biomass[cell] = 0;
   world.component[cell] = -1;
   const mold = moldOf(world, moldId);
   mold.cellCount--;
+}
+
+/** Record a cell's death (events and stats) and remove it (with or without split detection). */
+export function killCell(world: World, cell: CellIndex, by: MoldId | 0 = 0, split = true): void {
+  const moldId = world.owner[cell] as number;
+  if (moldId === 0) return;
+  world.events.push({ type: 'cellDied', cell, mold: moldId, by });
+  moldOf(world, moldId).stats.cellsDestroyed++;
+  if (split) removeCellAndSplit(world, cell);
+  else removeCell(world, cell);
 }
 
 /** Remove a cell, then relabel its piece so a split is noticed and the pool is shared out. */
@@ -134,10 +129,8 @@ export function removeCellAndSplit(world: World, cell: CellIndex): void {
 export function relabelComponent(world: World, compId: number): void {
   const comp = world.components.get(compId);
   if (!comp) return;
-  const sc = world.scratch;
   const w = world.width;
   const h = world.height;
-  const stamp = ++sc.stampN;
   const cells = comp.cells;
   const inComp = new Set<number>(cells);
   const pieces: number[][] = [];
@@ -162,7 +155,6 @@ export function relabelComponent(world: World, compId: number): void {
     }
     pieces.push(piece);
   }
-  void stamp;
   if (pieces.length <= 1) return;
   const total = cells.length;
   const first = pieces[0] as number[];
@@ -208,13 +200,7 @@ export function decayOrphans(world: World): void {
       else world.biomass[cell] = b;
     }
   }
-  for (const cell of dead) {
-    const moldId = world.owner[cell] as number;
-    if (moldId === 0) continue;
-    world.events.push({ type: 'cellDied', cell, mold: moldId, by: 0 });
-    moldOf(world, moldId).stats.cellsDestroyed++;
-    removeCellAndSplit(world, cell);
-  }
+  for (const cell of dead) killCell(world, cell);
 }
 
 export function degree(world: World, cell: CellIndex): number {
