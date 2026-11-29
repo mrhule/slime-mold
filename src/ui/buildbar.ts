@@ -95,7 +95,7 @@ export class BuildBar {
     // touch mode: the bar is a modal list behind one Build button (CSS shows it only under `.touch`)
     parent.insertAdjacentHTML(
       'beforeend',
-      '<button type="button" class="build-menu-btn" aria-haspopup="dialog">Build</button><div class="buildbar"><button type="button" class="build-close" aria-label="Close">&#10005;</button></div><div class="cursor-tip" hidden></div>',
+      '<button type="button" class="build-menu-btn" aria-haspopup="dialog">Build</button><div class="panel buildbar"><button type="button" class="build-close" aria-label="Close">&#10005;</button></div><div class="panel compact light cursor-tip" hidden></div>',
     );
     this.root = parent.querySelector('.buildbar') as HTMLElement;
     this.tooltip = parent.querySelector('.cursor-tip') as HTMLElement;

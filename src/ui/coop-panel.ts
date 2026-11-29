@@ -40,7 +40,7 @@ export class CoopPanel {
        <div class="panel coop-lobby" data-coop="lobby" hidden></div>
        <div class="panel coop-panel" data-coop="panel" hidden></div>
        <div class="panel coop-arena" data-coop="arena" hidden>
-         <div class="coop-arena-head"><span class="coop-arena-title" data-v="title">Live view</span><span><button class="coop-x" data-v="zoom">Whole dish</button> <button class="coop-x" data-v="close">Close</button></span></div>
+         <div class="coop-arena-head"><span class="coop-arena-title panel-heading" data-v="title">Live view</span><span><button class="coop-x" data-v="zoom">Whole dish</button> <button class="coop-x" data-v="close">Close</button></span></div>
          <canvas width="300" height="300"></canvas>
          <div class="coop-tools">
            <button class="btn" data-tool="marker">Marker</button>
@@ -156,7 +156,7 @@ export class CoopPanel {
       : !this.lobbyOpen
       ? ''
       : link.state === 'solo'
-        ? `<div class="coop-title">Co-op with a hero</div>
+        ? `<div class="coop-title panel-heading">Co-op with a hero</div>
            <p>Play Slime Mold: Hero on another device, then host a room here and join it with the code, or join the hero's room.</p>
            <div class="coop-row"><button class="btn" data-act="host">Host a room</button></div>
            <div class="coop-row"><input maxlength="4" placeholder="CODE" autocomplete="off" aria-label="Room code" /><button class="btn" data-act="join">Join</button></div>
@@ -164,7 +164,7 @@ export class CoopPanel {
            <div class="coop-row"><button class="btn" data-act="pair-host">Host by paste</button><button class="btn" data-act="pair-join-start">Join by paste</button></div>
            ${link.error ? `<p class="coop-error">${esc(link.error)}</p>` : ''}
            <button class="coop-x" data-act="close">Close</button>`
-        : `<div class="coop-title">${link.state === 'hosting' ? 'Waiting for the hero' : link.state === 'linked' ? 'Hero linked' : 'Link lost, trying to come back'}</div>
+        : `<div class="coop-title panel-heading">${link.state === 'hosting' ? 'Waiting for the hero' : link.state === 'linked' ? 'Hero linked' : 'Link lost, trying to come back'}</div>
            <div class="coop-code">${esc(link.code ?? '')}</div>
            ${link.state === 'hosting' ? this.qrHtml(link.code ?? '') : '<p>Share this code to add another device.</p>'}
            <div class="coop-row"><button class="btn" data-act="leave">Leave</button><button class="coop-x" data-act="close">Close</button></div>`;
@@ -209,7 +209,7 @@ export class CoopPanel {
     } else {
       body = `<p>Paste the block from the host device.</p><textarea id="pairIn" rows="4" placeholder="Paste the host block" spellcheck="false"></textarea><button class="btn" data-act="pair-join" ${p.busy ? 'disabled' : ''}>Make reply</button>`;
     }
-    return `<div class="coop-title">Pair by paste</div>${body}${p.error ? `<p class="coop-error">${esc(p.error)}</p>` : ''}<button class="coop-x" data-act="pair-cancel">Cancel</button>`;
+    return `<div class="coop-title panel-heading">Pair by paste</div>${body}${p.error ? `<p class="coop-error">${esc(p.error)}</p>` : ''}<button class="coop-x" data-act="pair-cancel">Cancel</button>`;
   }
 
   private renderPanel(force = false): void {
@@ -241,11 +241,11 @@ export class CoopPanel {
       const fronts = hub.fronts.length
         ? hub.fronts.map((f) => this.frontRow(f)).join('')
         : '<p>No front yet: grow your veins until they touch a rival.</p>';
-      html = `<div class="coop-title">Hero · <span class="coop-nut">${stock} nutrients</span>${hub.tech > 0 ? ` · ${hub.tech} tech` : ''}</div>
+      html = `<div class="coop-title panel-heading">Hero · <span class="coop-nut">${stock} nutrients</span>${hub.tech > 0 ? ` · ${hub.tech} tech` : ''}</div>
         ${heroHtml}
         ${techHtml}
         <button class="coop-x" data-act="toggle-ups">${this.upgradesOpen ? 'Hide upgrades' : 'Upgrades'}</button>${upgrades}
-        <div class="coop-title">Fronts</div>${fronts}`;
+        <div class="coop-title panel-heading">Fronts</div>${fronts}`;
     }
     if (force || html !== this.panelKey) {
       this.panelKey = html;
@@ -417,7 +417,7 @@ export class CoopPanel {
               const p = this.pressureOf(f);
               const pool = mine && hub.deployed?.progress ? Math.round(hub.deployed.progress.pool * 100) : 100;
               const fid = esc(f.id);
-              return `<div class="coop-marker ${p >= COOP.dangerPressure ? 'danger' : ''} ${mine ? 'mine' : ''}" data-front="${fid}" data-act="${mine ? 'view' : hub.deployed ? '' : 'deploy'}" data-id="${fid}" title="${fid}: pressure ${Math.round(p * 100)}%. Click to ${mine ? 'watch the hero live' : 'send the hero'}">
+              return `<div class="panel compact coop-marker ${p >= COOP.dangerPressure ? 'danger' : ''} ${mine ? 'mine' : ''}" data-front="${fid}" data-act="${mine ? 'view' : hub.deployed ? '' : 'deploy'}" data-id="${fid}" title="${fid}: pressure ${Math.round(p * 100)}%. Click to ${mine ? 'watch the hero live' : 'send the hero'}">
                 <span class="coop-mhead">${mine ? '🦸' : '⚔'} ${fid}</span>
                 <span class="coop-meter"><i style="width:${Math.round(p * 100)}%"></i><b style="width:${pool}%"></b></span></div>`;
             })

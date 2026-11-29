@@ -43,7 +43,7 @@ export class Hud {
     root.insertAdjacentHTML(
       'beforeend',
       `<div class="panel hud">
-        <div class="panel-title">Slime Mold</div>
+        <div class="panel-title panel-heading">Slime Mold</div>
         <div class="row"><span class="label">Round</span><span class="value" data-hud="round">1</span></div>
         <div class="row"><span class="label">Time</span><span class="value" data-hud="time">0:00</span></div>
         <div class="row season" data-hud="seasonRow" title=""><span class="label">Season</span><span class="value" data-hud="season">Spring</span></div>
@@ -85,10 +85,10 @@ export class Hud {
           </g>
         </svg>
       </button>
-      <div class="toast" data-hud="toast" hidden></div>
-      <div class="announce" data-hud="announce" hidden><span class="announce-heading" data-hud="announceHeading"></span><span class="announce-sub" data-hud="announceSub"></span></div>
-      <div class="narration" data-hud="narration" hidden><span class="narr-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="narr-body"><span class="narr-title" data-hud="narrTitle"></span><span class="narr-text" data-hud="narrText"></span></span></div>
-      <div class="char-card" data-hud="charCard" hidden><span class="char-badge" data-hud="charBadge" aria-hidden="true"></span><span class="char-body"><span class="char-name" data-hud="charName"></span><span class="char-role" data-hud="charRole"></span><span class="char-line" data-hud="charLine"></span></span></div>`,
+      <div class="panel accent toast" data-hud="toast" hidden></div>
+      <div class="panel accent dramatic announce" data-hud="announce" hidden><span class="announce-heading panel-heading" data-hud="announceHeading"></span><span class="announce-sub" data-hud="announceSub"></span></div>
+      <div class="panel light narration" data-hud="narration" hidden><span class="narr-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="narr-body"><span class="narr-title panel-heading" data-hud="narrTitle"></span><span class="narr-text" data-hud="narrText"></span></span></div>
+      <div class="panel char-card" data-hud="charCard" hidden><span class="char-badge" data-hud="charBadge" aria-hidden="true"></span><span class="char-body"><span class="char-name panel-heading" data-hud="charName"></span><span class="char-role" data-hud="charRole"></span><span class="char-line" data-hud="charLine"></span></span></div>`,
     );
     const q = (name: string): HTMLElement => root.querySelector(`[data-hud="${name}"]`) as HTMLElement;
     for (const k of ['round', 'time', 'season', 'seasonRow', 'nutrients', 'income', 'inflow', 'upkeep', 'upkeepRow', 'growth', 'growthRow', 'fight', 'fightRow', 'dying', 'control', 'controlFill', 'controlRivals', 'controlGoal', 'controlRow', 'controlMeter', 'easing', 'starved', 'unlinked', 'rivals', 'toast', 'narration', 'narrTitle', 'narrText', 'announce', 'announceHeading', 'announceSub', 'charCard', 'charBadge', 'charName', 'charRole', 'charLine', 'mute', 'chip', 'sliderBox', 'zoneNote', 'evolve', 'burstBtn']) this.el[k] = q(k);

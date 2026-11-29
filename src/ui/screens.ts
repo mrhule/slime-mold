@@ -81,14 +81,14 @@ export class Screens {
   private showDocumentary(): void {
     this.root.querySelector('.docu')?.remove();
     this.root.insertAdjacentHTML('beforeend', `<div class="docu" role="dialog" aria-label="What you are in for">
-      <div class="docu-card">
+      <div class="panel docu-card">
         <div class="docu-rec"><i></i>REC &middot; A NATURE DOCUMENTARY, APPROVED BY THE MINISTRY OF SPREADING</div>
         <div class="docu-head">
-          <span class="docu-name">Mortimer P. Mold</span>
+          <span class="docu-name panel-heading">Mortimer P. Mold</span>
           <span class="docu-role">Fungus. Patriot. Hero of the Forest Floor.</span>
         </div>
         <p class="docu-quote">&ldquo;They said a mold couldn't take over a forest floor. I said, watch me. Then I sat there for several days, because that is how mold works. Glory is patient. Glory is damp.&rdquo;</p>
-        <p class="docu-lead">Citizen! Your mandatory programme includes:</p>
+        <p class="docu-lead panel-heading">Citizen! Your mandatory programme includes:</p>
         <ul class="docu-list">
           <li>A narrator who takes this far, far too seriously</li>
           <li>A rousing anthem, deployed on cue</li>
@@ -117,7 +117,7 @@ export class Screens {
       if (run.pauseReason === 'menu') return this.menu();
       if (run.pauseReason === 'video') return '';
       if (run.pauseReason === 'focus') return '<div class="screen focus-overlay"><div class="panel big"><h2>Paused</h2><p><span class="kbd-only">Click</span><span class="touch-only">Tap</span> to resume</p></div></div>';
-      return '<div class="banner">Paused — <span class="kbd-only">Space</span><span class="touch-only">tap ❚❚</span> to resume. You can still give orders.</div>';
+      return '<div class="panel accent banner">Paused — <span class="kbd-only">Space</span><span class="touch-only">tap ❚❚</span> to resume. You can still give orders.</div>';
     }
     return '';
   }
@@ -151,7 +151,7 @@ export class Screens {
     const s = this.settings.get();
     const slider = (key: string, value: number): string => `<input type="range" min="0" max="1" step="0.05" value="${value}" data-setting="${key}" />`;
     return `<div class="settings">
-      <h3>Settings</h3>
+      <h3 class="panel-heading">Settings</h3>
       <label class="setting"><span>Sound</span>${slider('sfxVolume', s.sfxVolume)}</label>
       <label class="setting"><span>Music</span>${slider('musicVolume', s.musicVolume)}</label>
       <label class="setting"><span>Mute all</span><input type="checkbox" data-setting="muted" ${s.muted ? 'checked' : ''} /></label>
