@@ -68,6 +68,8 @@ export interface HarvesterSpec extends BuildingSpec {
   minFoodCells: number;
   /** how much faster its owner absorbs that food */
   rateMult: number;
+  /** on a goo pool (never used up), each goo cell its owner holds pays this many times more */
+  gooMult: number;
 }
 
 export interface StoreHouseSpec extends BuildingSpec {
@@ -383,7 +385,7 @@ export const defaultBalance: BalanceConfig = Object.freeze({
     storehouse: { cost: 25, upkeep: 0.2, limit: 6, capacity: 300, perPiece: 3, reach: 20, bonus: 0.5, stackCap: 1.0, drain: 0.5, lowStock: 15, maxLevel: 3, reachPerLevel: 12, upgradeCost: [35, 55] },
     relay: { cost: 15, upkeep: 0.1, limit: 6, minTier: 2, reach: 16, maxLevel: 3, reachPerLevel: 8, upgradeCost: [20, 35] },
     fortress: { cost: 40, upkeep: 0.15, limit: 4, reach: 24, bonus: 0.75, stackCap: 1.0 },
-    harvester: { cost: 25, upkeep: 0.1, limit: 4, minTier: 3, minFoodCells: 9, rateMult: 2 },
+    harvester: { cost: 25, upkeep: 0.1, limit: 4, minTier: 3, minFoodCells: 9, rateMult: 2, gooMult: 1.5 },
     collector: { cost: 30, upkeep: 0.1, limit: 4, minTier: 2, income: 0.6, reach: 18, bonus: 0.4, stackCap: 0.8 },
   },
 

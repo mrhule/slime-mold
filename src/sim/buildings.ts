@@ -24,7 +24,7 @@ export function harvestTarget(world: Readonly<World>, cell: CellIndex): FoodSour
   const y = Math.floor(cell / w);
   let best: FoodSource | null = null;
   for (const f of world.foodSources) {
-    if (f.depleted || world.balance.foodTypes[f.type].infinite) continue; // goo pools are not harvested
+    if (f.depleted) continue; // goo pools never deplete, so a harvester works them for good
     if (x >= f.x - 1 && x <= f.x + f.w && y >= f.y - 1 && y <= f.y + f.h) {
       if (!best || f.id < best.id) best = f;
     }

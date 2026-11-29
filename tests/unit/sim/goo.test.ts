@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultBalance } from '../../../src/config/balance';
-import { canPlace } from '../../../src/sim/buildings';
+import { canPlace, placeBuilding } from '../../../src/sim/buildings';
 import { engulfFood, placeFood, poolCounts, poolIncome } from '../../../src/sim/food';
 import { readHud } from '../../../src/sim/hud';
 import { addMold } from '../../../src/sim/molds';
@@ -91,11 +91,18 @@ describe('goo pools (008)', () => {
     expect(poolIncome(world, mold.id)).toBeGreaterThan(0);
   });
 
-  it('a harvester is never placed on a pool', () => {
-    const { world, mold, arm } = reachPool();
+  it('a harvester on a pool multiplies what its held cells pay, and the pool never runs out', () => {
+    const { world, mold, arm, pool } = reachPool();
+    withStoreHouse(world, mold.id, cellOf(world, 12, 20));
     for (const c of world.components.values()) c.pool = 500;
     world.molds[mold.id - 1]!.tier = 3;
-    expect(canPlace(world, mold.id, 'harvester', arm)).toEqual({ ok: false, reason: 'no-food-nearby' });
+    const plain = poolIncome(world, mold.id);
+    expect(placeBuilding(world, mold.id, 'harvester', arm)).toEqual({ ok: true });
+    expect(world.buildings.at(-1)!.target).toBe(pool!.id);
+    expect(poolIncome(world, mold.id)).toBeCloseTo(plain * defaultBalance.buildings.harvester.gooMult);
+    expect(canPlace(world, mold.id, 'harvester', arm)).toEqual({ ok: false, reason: 'occupied' });
+    for (let i = 0; i < 200; i++) step(world);
+    expect(pool!.depleted).toBe(false);
   });
 
   it('shows in the HUD: income and a pool waiting for a store house', () => {

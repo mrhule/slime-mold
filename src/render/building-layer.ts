@@ -16,9 +16,12 @@ const AMBER = 0xe8a21e;
 const AMBER_SHADE = 0xa8620c;
 const AMBER_LIGHT = 0xffe9a0;
 const AMBER_GLOW = 0xffcf3a;
-const PULSE_BODY = 0xf5f2d2;
-const PULSE_SHADE = 0xc9c27a;
-const PULSE_CORE = 0xffee4a;
+const BONE = 0xc9c3b2;
+const BONE_LIGHT = 0xe8e3d4;
+const BONE_SHADE = 0x7d828a;
+const BONE_DEEP = 0x3a3833;
+const FORT_CORE = 0xe0542a;
+const FORT_CORE_LIGHT = 0xffa14a;
 const DIGEST = 0x9ccc2e;
 const DIGEST_SHADE = 0x5c8a1a;
 const DIGEST_LIGHT = 0xe3ff9c;
@@ -38,6 +41,10 @@ export interface BuildingStyle {
   t?: number;
   /** 0..1 how full a store's piece is, for how far it swells and how brightly it glows */
   fill?: number;
+  /** a factory that is boosting (paid up, stock above its low mark): it pulses its output out */
+  boosting?: boolean;
+  /** 0..1 the stock a factory needs to run, marked on its gauge */
+  low?: number;
   /** a factory's level (1 up to maxLevel), shown as extra bulbs and pips */
   level?: number;
   maxLevel?: number;
@@ -47,8 +54,9 @@ export interface BuildingStyle {
 const still = (style: BuildingStyle): boolean => style.stale === true || style.ghost !== undefined;
 
 /**
- * An inked pulse node: a four-pointed muscular knot with a bright core that beats like a heart
- * (a quick double beat), so it reads as the thing that drives the veins it sits on.
+ * An inked bone fort, seen from above: a squat ring of overlapping grey-bone plates (lit upper
+ * left, slate shade lower right, a few cracks) with a notch gate to the south, round a red-orange
+ * core that beats like a heart. Grey-bone because it defends (design language rules 5 and 6).
  */
 export function drawFortress(g: Graphics, cx: number, cy: number, flag: number, style: BuildingStyle = {}): void {
   const alpha = style.ghost !== undefined ? 0.6 : style.stale ? 0.55 : 1;
@@ -57,34 +65,56 @@ export function drawFortress(g: Graphics, cx: number, cy: number, flag: number, 
   const w = style.ghost !== undefined ? 2.5 : 3;
   const phase = (style.t ?? 0) * 5.2;
   const beat = still(style) ? 0 : Math.max(0, Math.sin(phase)) ** 6 + 0.55 * Math.max(0, Math.sin(phase - 1.15)) ** 6;
-  const k = 1 + 0.13 * beat;
-  const body = style.stale ? STALE_GREY : PULSE_BODY;
-  const shade = style.stale ? STALE_GREY : PULSE_SHADE;
-  const core = style.stale ? STALE_GREY : PULSE_CORE;
-  g.ellipse(cx + look.shadow.groundOffset[0], cy + 8 * S, 11 * S, 3.4 * S).fill({ color: INK, alpha: look.shadow.groundAlpha * 1.5 * alpha });
-  const star = (scale: number): number[] => {
+  const grey = (c: number): number => (style.stale ? STALE_GREY : c);
+  g.ellipse(cx + look.shadow.groundOffset[0], cy + 9 * S, 12 * S, 3.6 * S).fill({ color: INK, alpha: look.shadow.groundAlpha * 1.5 * alpha });
+  // the dark floor inside the ring
+  g.circle(cx, cy, 7 * S).fill({ color: grey(BONE_DEEP), alpha }).stroke({ width: w, color: ink, alpha });
+  // six plates, skipping a notch gate at the bottom (angle pi/2, y grows down); each a knobbly sector
+  const plates = 6;
+  const span = (Math.PI * 2 - 0.55) / plates;
+  for (let i = 0; i < plates; i++) {
+    const a0 = Math.PI / 2 + 0.275 + i * span - 0.08;
+    const a1 = a0 + span + 0.16; // a little overlap with the next plate
+    const mid = (a0 + a1) / 2;
     const pts: number[] = [];
-    for (let i = 0; i < 8; i++) {
-      const ang = (i * Math.PI) / 4 - Math.PI / 2;
-      const r = (i % 2 === 0 ? 11 : 5.4) * S * k * scale;
-      pts.push(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r * 0.92);
+    for (let k = 0; k <= 4; k++) {
+      const a = a0 + ((a1 - a0) * k) / 4;
+      const r = (11 + (k === 2 ? 1.3 : k % 2 ? 0.6 : 0)) * S; // knob in the middle of the outer edge
+      pts.push(cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.92);
     }
-    return pts;
-  };
-  g.poly(star(1), true).fill({ color: shade, alpha }).stroke({ width: w, color: ink, alpha, join: 'round' });
-  g.poly(star(0.74), true).fill({ color: body, alpha });
-  // muscle bands pulling in toward the core
-  for (let i = 0; i < 4; i++) {
-    const ang = (i * Math.PI) / 2 - Math.PI / 4;
-    g.moveTo(cx + Math.cos(ang) * 3.2 * S, cy + Math.sin(ang) * 3.2 * S).lineTo(cx + Math.cos(ang) * 6.4 * S * k, cy + Math.sin(ang) * 6.4 * S * k * 0.92);
+    for (let k = 4; k >= 0; k--) {
+      const a = a0 + ((a1 - a0) * k) / 4;
+      pts.push(cx + Math.cos(a) * 6 * S, cy + Math.sin(a) * 6 * S * 0.92);
+    }
+    // flat band by facing: toward the upper-left light is lit, toward the lower right is slate
+    const facing = -(Math.cos(mid) + Math.sin(mid)) / Math.SQRT2;
+    const col = facing > 0.35 ? BONE_LIGHT : facing < -0.35 ? BONE_SHADE : BONE;
+    g.poly(pts, true).fill({ color: grey(col), alpha }).stroke({ width: w, color: ink, alpha, join: 'round' });
+    // a hard white rim on the lit plates
+    if (facing > 0.35 && !style.stale) {
+      g.moveTo(cx + Math.cos(a0 + 0.15) * 9.8 * S, cy + Math.sin(a0 + 0.15) * 9.8 * S * 0.92);
+      for (let k = 1; k <= 4; k++) {
+        const a = a0 + 0.15 + ((a1 - a0 - 0.3) * k) / 4;
+        g.lineTo(cx + Math.cos(a) * 9.8 * S, cy + Math.sin(a) * 9.8 * S * 0.92);
+      }
+      g.stroke({ width: 1.6, color: 0xffffff, alpha: 0.85 * alpha, cap: 'round' });
+    }
+    // a crack on every other plate
+    if (i % 2 === 1) {
+      const ca = mid + 0.12;
+      g.moveTo(cx + Math.cos(ca) * 11 * S, cy + Math.sin(ca) * 11 * S * 0.92)
+        .lineTo(cx + Math.cos(ca - 0.12) * 9 * S, cy + Math.sin(ca - 0.12) * 9 * S * 0.92)
+        .lineTo(cx + Math.cos(ca + 0.05) * 7.6 * S, cy + Math.sin(ca + 0.05) * 7.6 * S * 0.92)
+        .stroke({ width: 1.2, color: ink, alpha: 0.7 * alpha, cap: 'round' });
+    }
   }
-  g.stroke({ width: 1.4, color: ink, alpha: 0.55 * alpha, cap: 'round' });
-  // the bright core, swelling with each beat, with a ring that flashes out
-  if (beat > 0.05) g.circle(cx, cy, (4.4 + 3.6 * beat) * S).stroke({ width: 2, color: PULSE_CORE, alpha: 0.7 * beat });
-  g.circle(cx, cy, 3.4 * S * (1 + 0.3 * beat)).fill({ color: core, alpha }).stroke({ width: 2, color: ink, alpha });
-  g.circle(cx - 0.5 * S, cy - 0.6 * S, 1.3 * S).fill({ color: 0xffffff, alpha: 0.9 * alpha });
-  // owner's flag on the north tip
-  if (!style.stale) g.rect(cx - 2.5 * S, cy - 11 * S * k - 4.4 * S, 5 * S, 3 * S).fill({ color: flag, alpha }).stroke({ width: 1.8, color: ink, alpha });
+  // the core, swelling with each beat, with a ring that flashes out
+  if (beat > 0.05) g.circle(cx, cy, (5 + 3 * beat) * S).stroke({ width: 2, color: FORT_CORE_LIGHT, alpha: 0.7 * beat });
+  g.circle(cx, cy, 3.8 * S * (1 + 0.25 * beat)).fill({ color: grey(FORT_CORE), alpha }).stroke({ width: 2, color: ink, alpha });
+  if (!style.stale) g.circle(cx - 0.4 * S, cy - 0.4 * S, 2 * S).fill({ color: FORT_CORE_LIGHT, alpha: (0.6 + 0.4 * beat) * alpha });
+  g.circle(cx - 1.2 * S, cy - 1.3 * S, 0.9 * S).fill({ color: 0xffffff, alpha: 0.9 * alpha });
+  // owner's color: a small spore on the upper-right plate, like the other buildings
+  if (!style.stale) g.circle(cx + 8 * S, cy - 8 * S, 2.2 * S).fill({ color: flag, alpha }).stroke({ width: 1.8, color: ink, alpha });
 }
 
 /**
@@ -246,6 +276,20 @@ export function drawStoreHouse(g: Graphics, cx: number, cy: number, flag: number
       const px = cx + (i - (max - 1) / 2) * 4.4 * S;
       const on = i < level;
       g.circle(px, cy + 9.6 * S, 1.5 * S).fill({ color: on ? AMBER_GLOW : 0x2c2b22, alpha: (on ? 1 : 0.6) * alpha }).stroke({ width: 1.4, color: ink, alpha });
+    }
+  }
+  if (!still(style)) {
+    // input: a stock gauge beside the cluster, with a notch at the stock it needs to run
+    const gx = cx + 15.5 * S;
+    const top = cy - 8 * S;
+    const h = 14 * S;
+    g.roundRect(gx - 1.6 * S, top, 3.2 * S, h, 1.4 * S).fill({ color: 0x2c2b22, alpha }).stroke({ width: 1.6, color: ink, alpha });
+    if (fill > 0) g.roundRect(gx - 1.1 * S, top + h * (1 - fill), 2.2 * S, h * fill, 1 * S).fill({ color: style.boosting ? AMBER_GLOW : AMBER_SHADE, alpha });
+    if (style.low !== undefined) g.moveTo(gx - 2.8 * S, top + h * (1 - style.low)).lineTo(gx + 2.8 * S, top + h * (1 - style.low)).stroke({ width: 1.4, color: ink, alpha });
+    // output: a ring beats out from the cluster once a second while it boosts the veins around it
+    if (style.boosting) {
+      const f = (style.t ?? 0) % 1;
+      g.circle(cx, cy, (8 + 14 * f) * S).stroke({ width: 2.4 * (1 - f) + 0.4, color: AMBER_GLOW, alpha: 0.8 * (1 - f) });
     }
   }
   // owner's color: a small spore budding off the big bulb (no stalk, which would read as a fuse)
@@ -464,9 +508,11 @@ export class BuildingLayer {
       }
       const comp = b.type === 'storehouse' ? world.components.get(world.component[b.cell] as number) : undefined;
       const fill = comp ? Math.min(1, comp.pool / capOf(world, comp)) : 0;
+      const low = comp ? Math.min(1, world.balance.buildings.storehouse.lowStock / capOf(world, comp)) : undefined;
       const maxLevel = upgradeSpec(world, b.type)?.maxLevel;
-      drawBuilding(this.rim, b.type, x, y, color, { idle, t: timeSeconds, fill, level: b.level, maxLevel });
-      drawBuilding(this.g, b.type, x, y, color, { idle, t: timeSeconds, fill, level: b.level, maxLevel });
+      const st: BuildingStyle = { idle, t: timeSeconds, fill, low, boosting: b.boosting, level: b.level, maxLevel };
+      drawBuilding(this.rim, b.type, x, y, color, st);
+      drawBuilding(this.g, b.type, x, y, color, st);
     }
   }
 }

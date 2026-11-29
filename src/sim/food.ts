@@ -213,11 +213,15 @@ export function poolFactories(world: Readonly<World>, src: FoodSource): Building
 
 /**
  * How much more a held goo cell pays: a working factory of the same piece close to the pool adds
- * `gooFactory.bonus`, and a collector's power on the cell multiplies the lot. 1 = the plain rate.
+ * `gooFactory.bonus`, the mold's harvester on the pool multiplies by `harvester.gooMult`, and a
+ * collector's power on the cell multiplies the lot. 1 = the plain rate.
  */
 export function gooBoost(world: Readonly<World>, near: readonly Building[], moldId: MoldId, compId: number, cell: CellIndex): number {
   const linked = near.some((b) => b.moldId === moldId && world.component[b.cell] === compId);
-  return (linked ? 1 + world.balance.gooFactory.bonus : 1) * (world.power[cell] as number);
+  const sid = world.foodSourceId[cell] as number;
+  const harvested = world.buildings.some((b) => !b.destroyed && b.type === 'harvester' && b.moldId === moldId && b.target === sid);
+  const mult = harvested ? world.balance.buildings.harvester.gooMult : 1;
+  return (linked ? 1 + world.balance.gooFactory.bonus : 1) * mult * (world.power[cell] as number);
 }
 
 /** how many goo pools a mold holds some of, and how many of those have a held cell on a piece with no store house */
