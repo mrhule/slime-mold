@@ -5,6 +5,7 @@ import { step } from '../../../src/sim/step';
 import { scanFronts } from '../../../src/sim/combat';
 import { updateVision } from '../../../src/sim/fog';
 import { placeFood } from '../../../src/sim/food';
+import { addTarget } from '../../../src/sim/growth';
 import { addMold } from '../../../src/sim/molds';
 import { addCell } from '../../../src/sim/network';
 import { Rng } from '../../../src/sim/rng';
@@ -186,7 +187,68 @@ describe('rival AI building (US4)', () => {
     holdPool(world, id);
     const core = world.molds[id - 1]!.core;
     withStoreHouse(world, id, core + 1); // an arm of the core
-    expect(placements(think(viewFor(world, id), state, new Rng(1), 3))).toHaveLength(0);
+    expect(placements(think(viewFor(world, id), state, new Rng(1), 3)).some((c) => c.building === 'storehouse')).toBe(false);
+  });
+
+  it('puts a harvester beside a goo pool it holds once the pool pays, and the sim accepts it', () => {
+    const { world, id, state } = rich(200, 60);
+    holdPool(world, id);
+    world.molds[id - 1]!.tier = 3;
+    withStoreHouse(world, id, world.molds[id - 1]!.core + 1);
+    const cmd = placements(think(viewFor(world, id), state, new Rng(1), 3))[0]!;
+    expect(cmd).toMatchObject({ building: 'harvester' });
+    expect(canPlace(world, id, 'harvester', cmd.cell)).toEqual({ ok: true });
+  });
+
+  it('builds a collector beside a factory while the sun pays, but not in a winter that makes it barely pay', () => {
+    const setup = () => {
+      const r = rich(200, 20);
+      r.world.molds[r.id - 1]!.tier = 3;
+      withStoreHouse(r.world, r.id, r.world.molds[r.id - 1]!.core + 1);
+      return r;
+    };
+    const sunny = setup();
+    const cmd = placements(think(viewFor(sunny.world, sunny.id), sunny.state, new Rng(1), 3))[0];
+    expect(cmd).toMatchObject({ building: 'collector' });
+    const winter = setup();
+    winter.world.climate = { ...winter.world.climate, collector: 0.6, upkeep: 1.5 };
+    expect(placements(think(viewFor(winter.world, winter.id), winter.state, new Rng(1), 3)).some((c) => c.building === 'collector')).toBe(false);
+  });
+
+  describe('rival AI and the climate', () => {
+  it('sees the season, weather and their effects in its view', () => {
+    const { world, id } = rivalWorld();
+    world.climate = { ...world.climate, pool: 1.25 };
+    const v = viewFor(world, id);
+    expect(v.climate).toMatchObject({ season: world.season, weather: world.weather.kind });
+    expect(v.climate.effects.pool).toBe(1.25);
+  });
+
+  it('holds fewer growth targets at once when growth is slow', () => {
+    const picks = (growth: number): number => {
+      const { world, id, state } = rivalWorld();
+      for (let i = 0; i < 6; i++) placeFood(world, 'breadCrumb', 30 + i * 9, 20 + (i % 2) * 15, 'initial');
+      updateVision(world);
+      expect(addTarget(world, id, cellOf(world, 20, 45)).ok).toBe(true); // one target already held
+      world.climate = { ...world.climate, growth };
+      return targets(think(viewFor(world, id), state, new Rng(1), 3)).length;
+    };
+    expect(picks(1)).toBe(2);
+    expect(picks(0.65)).toBe(1);
+  });
+
+  it('explores less in poor vision', () => {
+    const draws = (vision: number): number => {
+      const { world, id, state } = rivalWorld();
+      world.climate = { ...world.climate, vision };
+      const rng = new Rng(3);
+      let calls = 0;
+      const counting = { int: (n: number) => (calls++, rng.int(n)) } as unknown as Rng;
+      think(viewFor(world, id), state, counting, 3);
+      return calls;
+    };
+    expect(draws(0.5)).toBeLessThan(draws(1));
+  });
   });
 
   it('builds nothing while it holds no goo pool and has no other need', () => {

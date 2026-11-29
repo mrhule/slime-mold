@@ -1,6 +1,7 @@
 import type { Settings } from '../audio/settings';
 import type { Run } from '../game/run';
 import { MOLD_COLORS } from '../render/palette';
+import { fmtTime } from './messages';
 
 export interface ScreenActions {
   start(): void;
@@ -22,10 +23,17 @@ export interface SettingsApi {
   printAvailable?: boolean;
 }
 
-const fmtTime = (seconds: number): string => {
-  const s = Math.floor(seconds);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
+const SETTING_KEYS = new Set<keyof Settings>([
+  'muted',
+  'sfxVolume',
+  'musicVolume',
+  'reduceMotion',
+  'quality',
+  'printTexture',
+  'touchMode',
+  'embellishments',
+  'keepRunning',
+]);
 
 /** Title, pause menu, round-end, and pause overlays (FR-029), all in the comic style. */
 export class Screens {
@@ -49,15 +57,15 @@ export class Screens {
         if ((e.target as HTMLElement).closest('.focus-overlay')) this.actions.resume();
         return;
       }
-      const act = btn.dataset.act as keyof ScreenActions;
-      this.actions[act]();
+      const act = btn.dataset.act;
+      if (act && Object.hasOwn(this.actions, act)) this.actions[act as keyof ScreenActions]();
     });
     // settings controls apply at once and are saved by the caller; the menu is not re-rendered, so a
     // slider keeps its focus while it is dragged
     const onSetting = (e: Event): void => {
       const el = e.target as HTMLInputElement | HTMLSelectElement;
       const key = el.dataset?.setting as keyof Settings | undefined;
-      if (!key) return;
+      if (!key || !SETTING_KEYS.has(key)) return;
       if (el instanceof HTMLInputElement && el.type === 'checkbox') {
         this.settings.set({ [key]: el.checked } as Partial<Settings>);
         if (key === 'embellishments' && el.checked && e.type === 'change') this.showDocumentary();
@@ -73,21 +81,22 @@ export class Screens {
   private showDocumentary(): void {
     this.root.querySelector('.docu')?.remove();
     this.root.insertAdjacentHTML('beforeend', `<div class="docu" role="dialog" aria-label="What you are in for">
-      <div class="docu-card">
-        <div class="docu-rec"><i></i>REC &middot; A NATURE DOCUMENTARY (SORT OF)</div>
+      <div class="panel docu-card">
+        <div class="docu-rec"><i></i>REC &middot; A NATURE DOCUMENTARY, APPROVED BY THE MINISTRY OF SPREADING</div>
         <div class="docu-head">
-          <span class="docu-name">Mortimer P. Mold</span>
-          <span class="docu-role">Fungus. Aspiring conqueror.</span>
+          <span class="docu-name panel-heading">Mortimer P. Mold</span>
+          <span class="docu-role">Fungus. Patriot. Hero of the Forest Floor.</span>
         </div>
-        <p class="docu-quote">&ldquo;They said a mold couldn't take over a forest floor. I said, watch me. Then I sat there for several days, because that is how mold works.&rdquo;</p>
-        <p class="docu-lead">Here is what you are in for:</p>
+        <p class="docu-quote">&ldquo;They said a mold couldn't take over a forest floor. I said, watch me. Then I sat there for several days, because that is how mold works. Glory is patient. Glory is damp.&rdquo;</p>
+        <p class="docu-lead panel-heading">Citizen! Your mandatory programme includes:</p>
         <ul class="docu-list">
           <li>A narrator who takes this far, far too seriously</li>
-          <li>A theme song, deployed on cue</li>
-          <li>Dramatic announcements when rivals appear</li>
-          <li>Music that reacts to how it's going. Poorly, if you're losing.</li>
+          <li>A rousing anthem, deployed on cue</li>
+          <li>Commissar Spore, shouting encouragement at the worst moments</li>
+          <li>Announcements of glorious victories, and of losses, which are also victories</li>
+          <li>Music that reacts to how it's going. Patriotically, if you're losing.</li>
         </ul>
-        <button type="button" class="btn" data-docu-close>I accept my fate</button>
+        <button type="button" class="btn" data-docu-close>I pledge my spores</button>
         <p class="docu-fine">(You can switch this off any time in Settings.)</p>
       </div>
     </div>`);
@@ -108,7 +117,7 @@ export class Screens {
       if (run.pauseReason === 'menu') return this.menu();
       if (run.pauseReason === 'video') return '';
       if (run.pauseReason === 'focus') return '<div class="screen focus-overlay"><div class="panel big"><h2>Paused</h2><p><span class="kbd-only">Click</span><span class="touch-only">Tap</span> to resume</p></div></div>';
-      return '<div class="banner">Paused — <span class="kbd-only">Space</span><span class="touch-only">tap ❚❚</span> to resume. You can still give orders.</div>';
+      return '<div class="panel accent banner">Paused — <span class="kbd-only">Space</span><span class="touch-only">tap ❚❚</span> to resume. You can still give orders.</div>';
     }
     return '';
   }
@@ -142,7 +151,7 @@ export class Screens {
     const s = this.settings.get();
     const slider = (key: string, value: number): string => `<input type="range" min="0" max="1" step="0.05" value="${value}" data-setting="${key}" />`;
     return `<div class="settings">
-      <h3>Settings</h3>
+      <h3 class="panel-heading">Settings</h3>
       <label class="setting"><span>Sound</span>${slider('sfxVolume', s.sfxVolume)}</label>
       <label class="setting"><span>Music</span>${slider('musicVolume', s.musicVolume)}</label>
       <label class="setting"><span>Mute all</span><input type="checkbox" data-setting="muted" ${s.muted ? 'checked' : ''} /></label>

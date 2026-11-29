@@ -26,30 +26,30 @@ export const STINGS: Record<StingId, StingDef> = {
   fading: {
     id: 'fading',
     file: 'doom-fading.mp3',
-    title: 'The light is fading',
+    title: 'A strategic shrinking',
     caption: 'The veins grow thin... the light grows dim... and still, the mold endures. But for how long?',
-    announce: { heading: 'The light is fading', sub: '' },
+    announce: { heading: 'Advancing inward!', sub: '' },
   },
   stand: {
     id: 'stand',
     file: 'doom-stand.mp3',
-    title: 'The last stand',
+    title: 'The Ministry demands a last stand',
     caption: 'They have taken our fields. They have taken our roots. But they will NOT take... THE KINGDOM.',
-    announce: { heading: 'The last stand', sub: '' },
+    announce: { heading: 'Not one spore back!', sub: '' },
   },
   rally: {
     id: 'rally',
     file: 'doom-rally.mp3',
-    title: 'The tide has turned',
+    title: 'The glorious tide has turned',
     caption: 'Mold! The tide has turned! The leaves tremble! The snails retreat! Spread, and the whole forest floor shall be OURS!',
-    announce: { heading: 'First contact!', sub: '' },
+    announce: { heading: 'The enemy is sighted!', sub: '' },
   },
   again: {
     id: 'again',
     file: AGAIN_FILES[0],
-    title: 'The rivals remember',
+    title: 'The enemy returns, as predicted',
     caption: 'They remember too, little mold... the rivals have grown. But so... have we. Spread! Spread, and let them REMEMBER... the weight of the mold!',
-    announce: { heading: 'Contact, again!', sub: '' },
+    announce: { heading: 'They dare return!', sub: '' },
   },
 };
 
@@ -57,9 +57,9 @@ export const STINGS: Record<StingId, StingDef> = {
 export const ROUND_SONG: StingDef = {
   id: 'rally',
   file: 'The_Spores_Remember.mp3',
-  title: 'The spores remember',
+  title: 'The spores remember (by decree)',
   caption: 'The battle is over... the fields lie quiet... and beneath the leaves, the mold rests. But the spores... the spores remember. Rise, little mold! The forest floor awaits! Spread... and spread... AGAIN!',
-  announce: { heading: 'A new round', sub: 'The spores remember.' },
+  announce: { heading: 'Onward, to the next floor!', sub: 'The spores remember. The spores are required to remember.' },
 };
 
 /** what the director reads each frame: plain values */
@@ -89,8 +89,10 @@ const FADING_PEAK = 25;
 /** the last stand: the player's share of all living veins (theirs plus the enemies') gained this much, then lost this much from the top */
 const STAND_GAIN = 0.04;
 const STAND_LOSS = 0.03;
-/** the last stand does not play when the player's share has climbed this much over the last RECOVER_WINDOW seconds */
+/** the last stand does not play when the player's share has climbed this much over the recovery window */
 const RECOVER_WINDOW = 10;
+const COMEBACK_WINDOW = 20;
+const RECOVER_MIN_SPAN = 2;
 const RECOVER_MARGIN = 0.01;
 /** first contact while the player holds less than this share of all veins is an attack, not a rally: the last stand plays instead */
 const CONTACT_LOSING = 0.4;
@@ -107,6 +109,9 @@ export class StingDirector {
   private peakCells = 0;
   private low = Infinity;
   private high = 0;
+  private highCells = 0;
+  private prevCells = 0;
+  private prevShare: number | null = null;
   /** why the last sting was picked, in words for the player */
   lastReason = '';
   /** the recording to play for the last pick (the "again" sting alternates between two) */
@@ -118,8 +123,8 @@ export class StingDirector {
   private againPending = false;
   /** when the last contact that had a sting or video began, in round seconds */
   private lastContactAt = -Infinity;
-  /** the player's share of all veins over the last few seconds, to tell a collapse from a comeback */
-  private history: { t: number; share: number }[] = [];
+  /** the player's share and size over the last several seconds, to tell a collapse from a comeback */
+  private history: { t: number; share: number; cells: number }[] = [];
 
   /** `random` picks between the two "again" recordings; tests pass their own */
   constructor(private readonly random: () => number = Math.random) {}
@@ -133,6 +138,9 @@ export class StingDirector {
     this.peakCells = 0;
     this.low = Infinity;
     this.high = 0;
+    this.highCells = 0;
+    this.prevCells = 0;
+    this.prevShare = null;
     this.touching = false;
     this.met = false;
     this.againPending = false;
@@ -163,24 +171,50 @@ export class StingDirector {
 
     // watch for a push that was pushed back, every frame, whether or not a sting may play now. Only a fight
     // counts: while the molds are apart the share moves just because one grows faster, which is no push at all.
+    // Likewise, if the player's own mold did not actually lose cells since the peak of the push, another rival
+    // booming elsewhere is not being pushed back.
     let pushedBack = false;
+    let slipFromHigh = 0;
     if (s.frontCells === 0) {
       this.low = share;
       this.high = 0;
+      this.highCells = 0;
     } else {
       this.low = Math.min(this.low, share);
-      if (share > this.low + STAND_GAIN) this.high = Math.max(this.high, share);
+      if (share > this.low + STAND_GAIN && share >= this.high) {
+        this.high = share;
+        this.highCells = s.playerCells;
+      }
       if (this.high > 0 && this.high - share >= STAND_LOSS) {
-        pushedBack = true;
+        slipFromHigh = this.high - share;
+        if (s.playerCells < this.highCells) pushedBack = true;
         this.low = share;
         this.high = 0;
+        this.highCells = 0;
       }
     }
-    // a mold already winning ground back is not making a last stand: compare with a few seconds ago
-    this.history.push({ t: s.seconds, share });
-    while (this.history.length > 1 && (this.history[1] as { t: number }).t <= s.seconds - RECOVER_WINDOW) this.history.shift();
-    const ago = this.history[0] as { t: number; share: number };
-    const recovering = s.seconds - ago.t >= RECOVER_WINDOW * 0.5 && share > ago.share + RECOVER_MARGIN;
+    // a mold already winning ground back is not making a last stand: compare with both the short recovery window
+    // and a longer comeback window (so a small skirmish dip during a sustained comeback still counts as winning back)
+    this.history.push({ t: s.seconds, share, cells: s.playerCells });
+    while (this.history.length > 1 && (this.history[1] as { t: number }).t <= s.seconds - COMEBACK_WINDOW) this.history.shift();
+    const longAgo = this.history[0] as { t: number; share: number; cells: number };
+    let shortAgo = longAgo;
+    for (const h of this.history) {
+      if (h.t <= s.seconds - RECOVER_WINDOW) shortAgo = h;
+      else break;
+    }
+    const shortSpan = s.seconds - shortAgo.t;
+    const shortRecovering = shortSpan >= RECOVER_MIN_SPAN && share > shortAgo.share + RECOVER_MARGIN && s.playerCells >= shortAgo.cells;
+    const longGain = share - longAgo.share;
+    const longRecovering =
+      s.seconds - longAgo.t >= RECOVER_MIN_SPAN &&
+      longGain > RECOVER_MARGIN &&
+      s.playerCells > longAgo.cells &&
+      (slipFromHigh === 0 || slipFromHigh < longGain);
+    const risingNow = this.prevShare !== null && share > this.prevShare + 0.005 && s.playerCells > this.prevCells;
+    const recovering = shortRecovering || longRecovering || risingNow;
+    this.prevCells = s.playerCells;
+    this.prevShare = share;
 
     if (s.playerCells > this.peakCells * FADING_SHARE * 1.5) this.recovered = true;
     // first contact with an enemy mold ("the tide has turned") may come at any time, even early

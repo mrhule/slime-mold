@@ -1,5 +1,5 @@
 import type { GameRenderer } from '../render/renderer';
-import { FxLayer } from '../render/fx-layer';
+import { cellCenter } from '../render/building-layer';
 import { canPlace, pendingAllocation } from '../sim';
 import { neighbor } from '../sim/grid';
 import { cutCells } from '../sim/index';
@@ -26,6 +26,8 @@ export interface InputActions {
   setSpeed(speed: 1 | 2 | 3): void;
   /** Esc outside placement mode: open or close the pause menu */
   escape(): void;
+  /** touch only: called when a first long-press arms a building for demolition */
+  onDemolishArmed?(): void;
 }
 
 /**
@@ -159,7 +161,7 @@ export class InputController {
       if (allowed && !keepPlacing) this.placing = null;
       return;
     }
-    const factory = this.factoryAt(sx, sy);
+    const factory = this.buildingAt(sx, sy, true);
     if (factory !== null) {
       this.send({ type: 'upgradeBuilding', mold: PLAYER, cell: factory });
       return;
@@ -185,34 +187,24 @@ export class InputController {
       if (this.demolishArmed === building) {
         this.armed = null;
         this.send({ type: 'demolishBuilding', mold: PLAYER, cell: building });
-      } else this.armed = { cell: building, until: performance.now() + 3000 };
+      } else {
+        this.armed = { cell: building, until: performance.now() + 3000 };
+        if (this.touch) this.actions.onDemolishArmed?.();
+      }
       return;
     }
     this.armed = null;
     this.toggleLinkNear(sx, sy, veinPx);
   }
 
-  /** the cell of the player's building (any kind) under a screen point */
-  private buildingAt(sx: number, sy: number): number | null {
+  /** the cell of the player's building under a screen point (or only upgradable ones: factories and relays) */
+  private buildingAt(sx: number, sy: number, upgradableOnly = false): number | null {
     const sim = this.getWorld();
     const [wx, wy] = this.renderer.camera.screenToWorld(sx, sy);
     for (const b of sim.buildings) {
       if (b.destroyed || b.moldId !== PLAYER) continue;
-      const bx = (b.cell % sim.width) * CELL + CELL / 2;
-      const by = Math.floor(b.cell / sim.width) * CELL + CELL / 2;
-      if (Math.hypot(bx - wx, by - wy) <= 14) return b.cell;
-    }
-    return null;
-  }
-
-  /** the cell of the player's factory or relay (the buildings that upgrade) under a screen point, or null */
-  private factoryAt(sx: number, sy: number): number | null {
-    const sim = this.getWorld();
-    const [wx, wy] = this.renderer.camera.screenToWorld(sx, sy);
-    for (const b of sim.buildings) {
-      if (b.destroyed || (b.type !== 'storehouse' && b.type !== 'relay') || b.moldId !== PLAYER) continue;
-      const bx = (b.cell % sim.width) * CELL + CELL / 2;
-      const by = Math.floor(b.cell / sim.width) * CELL + CELL / 2;
+      if (upgradableOnly && b.type !== 'storehouse' && b.type !== 'relay') continue;
+      const [bx, by] = cellCenter(b.cell, sim.width);
       if (Math.hypot(bx - wx, by - wy) <= 14) return b.cell;
     }
     return null;
@@ -225,7 +217,7 @@ export class InputController {
     if (!mold) return false;
     let best: { id: number; d: number } | null = null;
     for (const t of mold.targets) {
-      const [mx, my] = FxLayer.markerPosition(t.cell, sim.width);
+      const [mx, my] = cellCenter(t.cell, sim.width);
       const [px, py] = this.renderer.camera.worldToScreen(mx, my);
       const d = Math.hypot(px - sx, py - sy);
       if (d <= radius && (!best || d < best.d)) best = { id: t.id, d };

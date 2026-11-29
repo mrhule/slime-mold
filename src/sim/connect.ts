@@ -1,5 +1,5 @@
 import { engulfFood } from './food';
-import { DX, DY } from './grid';
+import { DX, DY, isWalkable } from './grid';
 import { addCell, cutCells, cutKey, linkCells } from './network';
 import { moldsInOrder } from './world';
 import { Terrain } from './types';
@@ -61,32 +61,73 @@ function connectMold(world: World, mold: Mold, noHeal: Uint8Array | null): void 
   if (world.balance.connectGap >= 2) scan(world, mold, 2, noHeal);
 }
 
+/** bit in `world.edges[c]` for neighbor offset `(dx, dy)` in `-1..1`, indexed by `(dy + 1) * 3 + (dx + 1)` */
+const RING1_BIT = [1 << 5, 1 << 6, 1 << 7, 1 << 4, 0, 1 << 0, 1 << 3, 1 << 2, 1 << 1] as const;
+
 /** can a vein run from `from` to `to` in fewer than `limit` steps? A bounded search, so it stays cheap. */
 function withinSteps(world: World, from: CellIndex, to: CellIndex, limit: number): boolean {
+  if (limit <= 1) return false;
   const w = world.width;
-  const seen = new Set<number>([from]);
-  let frontier = [from];
-  for (let step = 1; step < limit && frontier.length > 0; step++) {
-    const next: number[] = [];
-    for (const u of frontier) {
-      const bits = world.edges[u] as number;
+  const sc = world.scratch;
+  if (sc.stampN >= 0x7fffffff) {
+    sc.stamp.fill(0);
+    sc.stampN = 0;
+  }
+  const mark = ++sc.stampN;
+  const stamp = sc.stamp;
+  const order = sc.order;
+  const edges = world.edges;
+  stamp[from] = mark;
+  order[0] = from;
+  let head = 0;
+  let tail = 1;
+  for (let step = 1; step < limit && head < tail; step++) {
+    const levelEnd = tail;
+    while (head < levelEnd) {
+      const u = order[head++] as number;
+      const bits = edges[u] as number;
       for (let k = 0; k < 8; k++) {
         if (!(bits & (1 << k))) continue;
         const v = u + (DX[k] as number) + (DY[k] as number) * w;
         if (v === to) return true;
-        if (seen.has(v)) continue;
-        seen.add(v);
-        next.push(v);
+        if (stamp[v] === mark) continue;
+        stamp[v] = mark;
+        order[tail++] = v;
       }
     }
-    frontier = next;
   }
   return false;
+}
+
+/** best unowned walkable cell 8-adjacent to both `(ax, ay)` and `(bx, by)`, or -1 if none exists */
+function findBridgeCell(world: World, ax: number, ay: number, bx: number, by: number): CellIndex {
+  const w = world.width;
+  const h = world.height;
+  const xMin = Math.max(0, ax - 1, bx - 1);
+  const xMax = Math.min(w - 1, ax + 1, bx + 1);
+  const yMin = Math.max(0, ay - 1, by - 1);
+  const yMax = Math.min(h - 1, ay + 1, by + 1);
+  let best = -1;
+  let bestScore = Infinity;
+  for (let y = yMin; y <= yMax; y++) {
+    for (let x = xMin; x <= xMax; x++) {
+      const m = y * w + x;
+      if (world.owner[m] !== 0 || !isWalkable(world.terrain, m)) continue;
+      // nearest the straight line between the two cells, ties by index
+      const score = (2 * x - ax - bx) ** 2 + (2 * y - ay - by) ** 2;
+      if (score < bestScore) {
+        bestScore = score;
+        best = m;
+      }
+    }
+  }
+  return best;
 }
 
 /** visit every cell of the mold's pieces and join it to a cell of another piece (or a far part of its own) exactly `ring` cells away */
 function scan(world: World, mold: Mold, ring: 1 | 2, noHeal: Uint8Array | null): void {
   const { width: w, height: h } = world;
+  const loopMin = world.balance.loopMinSteps;
   // walk a snapshot of the cells: merging changes the component lists underneath us
   for (const start of piecesOf(world, mold)) {
     const cells = start.cells.slice();
@@ -95,21 +136,27 @@ function scan(world: World, mold: Mold, ring: 1 | 2, noHeal: Uint8Array | null):
       if (noHeal && noHeal[c]) continue;
       const cx = c % w;
       const cy = Math.floor(c / w);
+      const cBits = world.edges[c] as number;
       for (let dy = -ring; dy <= ring; dy++) {
         for (let dx = -ring; dx <= ring; dx++) {
           if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
+          if (ring === 1 && (cBits & (RING1_BIT[(dy + 1) * 3 + (dx + 1)] as number))) continue;
           const x = cx + dx;
           const y = cy + dy;
           if (x < 0 || y < 0 || x >= w || y >= h) continue;
           const n = y * w + x;
           if (world.owner[n] !== mold.id || (noHeal && noHeal[n])) continue;
-          if (world.component[n] === world.component[c]) {
-            // inside one piece: only a shortcut worth a loop, never a link between near neighbors along the same vein
-            if (n < c || withinSteps(world, c, n, world.balance.loopMinSteps)) continue;
-          }
+          const sameComp = world.component[n] === world.component[c];
+          if (sameComp && n < c) continue;
           if (ring === 1) {
+            if (sameComp && withinSteps(world, c, n, loopMin)) continue;
             if (!contested(world, mold, cx, cy) && !world.cuts.has(cutKey(world, c, n))) linkCells(world, c, n);
-          } else bridge(world, mold, c, n);
+          } else {
+            const mid = findBridgeCell(world, cx, cy, x, y);
+            if (mid < 0) continue;
+            if (sameComp && withinSteps(world, c, n, loopMin)) continue;
+            bridge(world, mold, c, n, mid);
+          }
         }
       }
     }
@@ -119,34 +166,9 @@ function scan(world: World, mold: Mold, ring: 1 | 2, noHeal: Uint8Array | null):
 /** a loop is only built while its piece holds this many cells' worth of nutrients */
 const LOOP_RESERVE = 8;
 
-const isOpen = (world: World, cell: CellIndex): boolean => world.terrain[cell] === Terrain.Open || world.terrain[cell] === Terrain.Rough;
-
 /** build one cell between two cells of the mold that are two cells apart, if it is allowed and affordable */
-function bridge(world: World, mold: Mold, a: CellIndex, b: CellIndex): void {
+function bridge(world: World, mold: Mold, a: CellIndex, b: CellIndex, best: CellIndex): void {
   const w = world.width;
-  const h = world.height;
-  const ax = a % w;
-  const ay = Math.floor(a / w);
-  const bx = b % w;
-  const by = Math.floor(b / w);
-  let best = -1;
-  let bestScore = Infinity;
-  for (let dy = -1; dy <= 1; dy++) {
-    for (let dx = -1; dx <= 1; dx++) {
-      const x = ax + dx;
-      const y = ay + dy;
-      if ((dx === 0 && dy === 0) || x < 0 || y < 0 || x >= w || y >= h) continue;
-      if (Math.max(Math.abs(x - bx), Math.abs(y - by)) !== 1) continue; // must touch both ends
-      const m = y * w + x;
-      if (world.owner[m] !== 0 || !isOpen(world, m)) continue;
-      // nearest the straight line between the two cells, ties by index
-      const score = (2 * x - ax - bx) ** 2 + (2 * y - ay - by) ** 2;
-      if (score < bestScore) {
-        bestScore = score;
-        best = m;
-      }
-    }
-  }
   if (best < 0 || contested(world, mold, best % w, Math.floor(best / w))) return;
   const cost = world.balance.cellBuildCost * (world.terrain[best] === Terrain.Rough ? world.balance.terrainCost.rough : world.balance.terrainCost.open);
   const compA = world.components.get(world.component[a] as number) as Component;

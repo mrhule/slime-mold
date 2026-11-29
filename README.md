@@ -43,10 +43,9 @@ layout by itself; **Settings → Touch mode** (Auto / On / Off) overrides that.
   primordial goo** (glowing green wells, visible even in the fog): grow a vein to one and the mold
   spreads over it and harvests it. A pool never runs dry, pays for each of its cells you hold, and
   only pays while a factory is on the same vein; where two molds reach one pool, the cells each
-  holds decide the split. A store
-  house also speeds up tips and **Harvesters** (`M`, beside big food) along its vein, fading with
-  distance, at a small drain on the stock. **fortresses** (`B`) make the whole vein they sit
-  on stronger in fights.
+  holds decide the split. A Factory also speeds up tips and **Harvesters** (`M`, beside big food) along its vein, fading with
+  distance, at a small drain on the stock. **Fortresses** (`B`) make the whole vein they sit
+  on stronger in fights. **Collectors** (`C`, tier 2) gather sunlight and boost buildings and pools along their vein.
 - **Join up.** Pieces of your mold that grow within a cell of touching link up on their own (with a
   one-cell bridge if needed), so a mold spreading in several directions stays one network and shares
   its nutrients. Near an enemy this never happens, so cutting a rival's vein still works.
@@ -67,7 +66,7 @@ layout by itself; **Settings → Touch mode** (Auto / On / Off) overrides that.
 | Right-click a building (twice) | Demolish it and get half its cost back |
 | Right-click a vein | Cut it (a cut-off piece with no core or food starves); right-click the snip to rejoin |
 | `V` | Evolve: spend a fixed 250 nutrients to move up a tier and unlock the Relay (the price grows only with each evolution, not with your factories) |
-| `F` / `B` / `M` / `R` | Place a Factory / Fortress / Harvester / Relay (tier 2) (click a cell of yours; `Esc` or right-click cancels) |
+| `F` / `B` / `M` / `R` / `C` | Place a Factory / Fortress / Harvester / Relay (tier 2) / Collector (tier 2) (click a cell of yours; `Esc` or right-click cancels) |
 | `Q` / `E`, or the slider | Send more nutrients to growth / to the fight |
 | `Space` | Pause and resume (you can still give orders while paused) |
 | `1` `2` `3` | Speed 1x, 2x, 3x |
@@ -76,6 +75,18 @@ layout by itself; **Settings → Touch mode** (Auto / On / Off) overrides that.
 | `X` | Spore burst (press twice): once a round, after 4 minutes and for 500 nutrients, spores spring up all over the map and bloom for 90 seconds. Hold 60% of the map when the bloom ends and you win; if not, you lose |
 | `H` | Center on your core |
 | `Esc` | Pause menu (or cancel placement) |
+
+## Security notes
+
+The co-op link (`link/`) is built for a trusted home network, not the internet.
+
+- `npm run lan` (`vite --host`) makes the dev server, and the relay at `/link`, reachable from every device on your network. Use it on a network you trust, and stop it when you are done. Plain `npm run dev` listens on this computer only.
+- The relay has no passwords: anyone who can reach it and knows a 4 letter room code can join that room. It limits what a stranger can do: at most 64 rooms and 64 connections, frames over 16 KB are refused, a connection that guesses 8 wrong codes is cut off, and a new room never replaces an existing one.
+- A web page from elsewhere on the internet cannot open the relay: WebSocket connections whose `Origin` is not this computer, a private address (10.x, 172.16-31.x, 192.168.x, `.local`) or the page's own host get a 403. `?relay=` only takes effect for those same addresses, so a crafted link cannot point the game at a stranger's server.
+- Text from another device (peer names, codes, errors, the hero's reports) is shown as text or escaped, never as markup.
+- A pair-by-paste block contains the device's local network address. Send it only to the person you are pairing with.
+- Messages from the hero are checked and clamped before they touch the game, but a linked hero is trusted: it can claim kills and loot that pay nutrients. This game stays the authority on nutrients and on what a hero's win does to the map.
+- Additional link guards: `?relay=` rejects non-decimal ports and octal IPv4 addresses; paste-pairing blocks cap compressed and decompressed sizes; relay rejoins verify the same role and non-seated connection; and incoming hero payloads validate schema, sender role, known upgrade IDs, and safe numeric ranges.
 
 ## Run it
 
@@ -115,4 +126,10 @@ The project is organized with [Spec Kit](https://github.com/github/spec-kit): se
 spec, plan, tasks and playtest log:
 
 - `specs/001-core-game-loop`: the game itself
-- `specs/002-buildings`: farms, fortresses, harvesters, and rivals that build them
+- `specs/002-buildings`: factories, fortresses, harvesters, and rivals that build them
+- `specs/003-store-house`: factories, supply reach, and upgrades
+- `specs/004-audio-and-cel-shading`: cel-shaded rendering, shaders, and synthesized audio
+- `specs/005-mutations`: between-round mutation cards (draft)
+- `specs/006-hazards-and-poison`: hazards and poison food (draft)
+- `specs/007-mobile-mode`: touch controls and landscape mobile layout
+- `specs/008-goo-pools`: primordial goo pools and nutrient income

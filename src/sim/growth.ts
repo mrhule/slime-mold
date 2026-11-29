@@ -1,4 +1,4 @@
-import { DX, DY, SQRT2, dirBetween, isDiagonal, octile } from './grid';
+import { DX, DY, SQRT2, dirBetween, isDiagonal, isWalkable, octile } from './grid';
 import { heapPop, heapPush } from './heap';
 import { addCell, linkCells } from './network';
 import { engulfFood } from './food';
@@ -10,14 +10,9 @@ export type PlanResult =
   | { ok: true; cell: CellIndex; path: CellIndex[] }
   | { ok: false; reason: string };
 
-const isOpen = (world: World, cell: CellIndex): boolean => {
-  const t = world.terrain[cell];
-  return t === Terrain.Open || t === Terrain.Rough;
-};
-
 /** Nearest walkable cell to `cell` within the snap radius (ring search, ties by index). */
 export function snapTarget(world: World, cell: CellIndex): CellIndex {
-  if (isOpen(world, cell)) return cell;
+  if (isWalkable(world.terrain, cell)) return cell;
   const { width: w, height: h } = world;
   const cx = cell % w;
   const cy = Math.floor(cell / w);
@@ -30,7 +25,7 @@ export function snapTarget(world: World, cell: CellIndex): CellIndex {
         if (Math.max(Math.abs(x - cx), Math.abs(y - cy)) !== r) continue;
         if (x < 0 || y < 0 || x >= w || y >= h) continue;
         const c = y * w + x;
-        if (!isOpen(world, c)) continue;
+        if (!isWalkable(world.terrain, c)) continue;
         const d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
         if (d < bestD) {
           bestD = d;
@@ -97,10 +92,10 @@ export function findPath(world: World, moldId: MoldId, target: CellIndex): CellI
       const ny = uy + (DY[k] as number);
       if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
       const v = ny * w + nx;
-      if (closed[v] === tick || !isOpen(world, v)) continue;
+      if (closed[v] === tick || !isWalkable(world.terrain, v)) continue;
       if (isDiagonal(k)) {
         // no cutting corners through obstacles
-        if (!isOpen(world, uy * w + nx) || !isOpen(world, ny * w + ux)) continue;
+        if (!isWalkable(world.terrain, uy * w + nx) || !isWalkable(world.terrain, ny * w + ux)) continue;
       }
       const step = terrainStep(world, moldId, v) * (isDiagonal(k) ? SQRT2 : 1);
       const gv = gu + step;
@@ -213,7 +208,7 @@ function advanceTip(world: World, mold: Mold, tip: GrowthTarget, dt: number): vo
       tip.state = 'blocked'; // an enemy holds it; combat decides
       return;
     }
-    if (!isOpen(world, next)) {
+    if (!isWalkable(world.terrain, next)) {
       repath(world, mold, tip);
       return;
     }
@@ -269,8 +264,8 @@ function spurOk(world: World, from: CellIndex, k: number): CellIndex {
   const y = Math.floor(from / w) + (DY[k] as number);
   if (x < 0 || y < 0 || x >= w || y >= h) return -1;
   const c = y * w + x;
-  if (!isOpen(world, c) || world.owner[c] !== 0) return -1;
-  if (isDiagonal(k) && (!isOpen(world, Math.floor(from / w) * w + x) || !isOpen(world, y * w + (from % w)))) return -1;
+  if (!isWalkable(world.terrain, c) || world.owner[c] !== 0) return -1;
+  if (isDiagonal(k) && (!isWalkable(world.terrain, Math.floor(from / w) * w + x) || !isWalkable(world.terrain, y * w + (from % w)))) return -1;
   return c;
 }
 

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { defaultMusicState } from '../../../src/audio/director';
 import { AudioEngine } from '../../../src/audio/engine';
 import { defaultSettings } from '../../../src/audio/settings';
 
@@ -149,5 +150,25 @@ describe('audio engine with a minimal fake context', () => {
       engine2.unlock();
       engine2.startMusic();
     }).not.toThrow();
+  });
+
+  it('applies reactive music state safely before and after unlock without throwing', () => {
+    vi.useFakeTimers();
+    const { ctx } = fakeContext();
+    const engine = new AudioEngine(() => ctx as unknown as AudioContext);
+    const intense = {
+      ...defaultMusicState(),
+      intensity: 0.85,
+      mood: 'battle' as const,
+      weather: 'storm' as const,
+      weatherIntensity: 0.9,
+      layers: { ambient: 0.6, melody: 0.4, pulse: 0.85, combat: 0.8, tension: 0.4, triumph: 0, weather: 0.8 },
+    };
+    expect(() => engine.setMusicState(intense)).not.toThrow();
+    engine.unlock();
+    engine.setRunning(true);
+    engine.startMusic();
+    expect(() => engine.setMusicState(intense)).not.toThrow();
+    engine.stopMusic();
   });
 });

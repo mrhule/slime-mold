@@ -1,4 +1,4 @@
-import { clampPools, collectorWorking, drainStoreHouses, recomputeFeed, recomputePower, recomputeSupply } from './buildings';
+import { buildingWorking, clampPools, drainStoreHouses, recomputeFeed, recomputePower, recomputeSupply } from './buildings';
 import { tickAi } from './ai-driver';
 import { tickDrops } from './drops';
 import { tickExplore } from './explore';
@@ -34,7 +34,7 @@ function tickIncome(world: World): void {
   // collectors turn sunlight into nutrients for their piece, while it can pay their upkeep
   const sun = world.balance.buildings.collector.income * TICK_DT * world.climate.collector;
   for (const b of world.buildings) {
-    if (!collectorWorking(world, b)) continue;
+    if (!buildingWorking(world, b, 'collector')) continue;
     (world.components.get(world.component[b.cell] as number) as Component).pool += sun;
     moldOf(world, b.moldId).incomeTick += sun;
   }

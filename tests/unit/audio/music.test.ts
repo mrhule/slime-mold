@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { BAR_SECONDS, BARS, LOOKAHEAD_SECONDS, LOOP_SECONDS, MusicScheduler, SCALE_HZ, planMusic } from '../../../src/audio/music';
+import { defaultMusicState } from '../../../src/audio/director';
+import type { MusicState } from '../../../src/audio/director';
+import { BAR_SECONDS, BARS, LOOKAHEAD_SECONDS, LOOP_SECONDS, MusicScheduler, SCALE_HZ, musicMixForState, planMusic } from '../../../src/audio/music';
 
 describe('generative music (A5)', () => {
   it('the same seed gives the same notes; another seed gives different ones', () => {
@@ -56,5 +58,55 @@ describe('generative music (A5)', () => {
     const burst = sched.advance(500); // a hidden tab came back
     expect(burst.length).toBeLessThan(6);
     for (const n of burst) expect(n.time).toBeGreaterThanOrEqual(500 - 0.02);
+  });
+});
+
+describe('reactive music mix', () => {
+  const mk = (over: Partial<MusicState> = {}): MusicState => ({ ...defaultMusicState(), ...over });
+
+  it('shapes pulse, combat, tension and triumph layers from the director state', () => {
+    const calm = musicMixForState(mk());
+    expect(calm.pulseGain).toBe(0);
+    expect(calm.combatGain).toBe(0);
+    expect(calm.pulseSubdivisions).toBe(1);
+
+    const battle = musicMixForState(
+      mk({
+        intensity: 0.85,
+        mood: 'battle',
+        layers: { ambient: 0.6, melody: 0.4, pulse: 0.8, combat: 0.75, tension: 0.3, triumph: 0, weather: 0 },
+      }),
+    );
+    expect(battle.pulseGain).toBeGreaterThan(0.1);
+    expect(battle.combatGain).toBeGreaterThan(0.1);
+    expect(battle.pulseSubdivisions).toBe(2);
+    expect(battle.droneCutoff).toBeGreaterThan(calm.droneCutoff);
+
+    const comeback = musicMixForState(
+      mk({
+        intensity: 0.75,
+        mood: 'comeback',
+        winningBackGround: true,
+        layers: { ambient: 0.55, melody: 0.8, pulse: 0.65, combat: 0.3, tension: 0.1, triumph: 0.85, weather: 0 },
+      }),
+    );
+    expect(comeback.triumphGain).toBeGreaterThan(0.08);
+    expect(comeback.pitchRatio).toBeGreaterThan(calm.pitchRatio);
+  });
+
+  it('colors timbre and weather bed by season and weather', () => {
+    const summer = musicMixForState(mk({ season: 'summer', weather: 'clear', weatherIntensity: 0 }));
+    const winterFog = musicMixForState(
+      mk({
+        season: 'winter',
+        weather: 'fog',
+        weatherIntensity: 0.9,
+        layers: { ambient: 0.65, melody: 0.35, pulse: 0, combat: 0, tension: 0.2, triumph: 0, weather: 0.45 },
+      }),
+    );
+    expect(summer.droneCutoff).toBeGreaterThan(winterFog.droneCutoff);
+    expect(summer.pitchRatio).toBeGreaterThan(winterFog.pitchRatio);
+    expect(winterFog.weatherGain).toBeGreaterThan(0);
+    expect(winterFog.trackCutoff).toBeLessThan(summer.trackCutoff);
   });
 });

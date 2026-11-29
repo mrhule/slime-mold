@@ -63,7 +63,8 @@ export function viewFor(world: World, moldId: MoldId): MoldView {
       }
       return out;
     },
-    rules: { storeHousesPerPiece: world.balance.buildings.storehouse.perPiece, feedTrickle: world.balance.feed.trickle, factoryMaxLevel: world.balance.buildings.storehouse.maxLevel, factoryUpgradeCost: world.balance.buildings.storehouse.upgradeCost },
+    rules: { storeHousesPerPiece: world.balance.buildings.storehouse.perPiece, feedTrickle: world.balance.feed.trickle, factoryMaxLevel: world.balance.buildings.storehouse.maxLevel, factoryUpgradeCost: world.balance.buildings.storehouse.upgradeCost, collectorIncome: world.balance.buildings.collector.income, collectorUpkeep: world.balance.buildings.collector.upkeep },
+    climate: { season: world.season, weather: world.weather.kind, effects: { ...world.climate } },
     pieceOf: (cell) => (world.owner[cell] === moldId ? (world.component[cell] as number) : -1),
     ownerAt(cell) {
       const v = vision[cell];

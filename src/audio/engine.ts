@@ -1,6 +1,7 @@
 import type { CueRequest } from './cues';
+import type { MusicState } from './director';
 import { Limiter } from './limiter';
-import { Music } from './music';
+import { Music, musicMixForState } from './music';
 import { defaultSettings } from './settings';
 import type { Settings } from './settings';
 import { playCue } from './synth';
@@ -43,6 +44,10 @@ export class AudioEngine {
   /** between the music bus and the master: ducked under a sting */
   private duck: GainNode | null = null;
   private stingBus: GainNode | null = null;
+  /** reactive tone filter and dynamics trim on the music path (for recorded tracks and generated music) */
+  private musicFilter: BiquadFilterNode | null = null;
+  private musicDynamics: GainNode | null = null;
+  private musicState: MusicState | null = null;
   private readonly stingBuffers = new Map<string, Promise<AudioBuffer | null>>();
   private stingActive = false;
   /** the sting that is playing now, so it can be faded out early */
@@ -91,12 +96,24 @@ export class AudioEngine {
         this.musicBus = ctx.createGain();
         this.duck = ctx.createGain();
         this.stingBus = ctx.createGain();
+        this.musicDynamics = ctx.createGain();
+        this.musicDynamics.gain.value = 1;
         this.sfx.connect(this.master);
-        this.musicBus.connect(this.duck);
+        if (typeof ctx.createBiquadFilter === 'function') {
+          this.musicFilter = ctx.createBiquadFilter();
+          this.musicFilter.type = 'lowpass';
+          this.musicFilter.frequency.value = 20000;
+          this.musicBus.connect(this.musicFilter);
+          this.musicFilter.connect(this.musicDynamics);
+        } else {
+          this.musicBus.connect(this.musicDynamics);
+        }
+        this.musicDynamics.connect(this.duck);
         this.duck.connect(this.master);
         this.stingBus.connect(this.master);
         this.master.connect(ctx.destination);
         this.applySettings();
+        if (this.musicState) this.applyMusicState(this.musicState);
       }
       this.syncRunning();
       if (this.wantMusic) this.startMusic();
@@ -292,9 +309,42 @@ export class AudioEngine {
     if (!ctx || !this.musicBus || this.music?.playing || !this.wantMusic) return;
     try {
       this.music = new Music(ctx, this.musicBus);
+      if (this.musicState) this.music.setState(this.musicState);
       this.music.start();
     } catch {
       this.music = null;
+    }
+  }
+
+  /** feed the director's live music state into the generated layers and music bus tone/dynamics */
+  setMusicState(state: MusicState): void {
+    this.musicState = state;
+    this.applyMusicState(state);
+  }
+
+  private applyMusicState(state: MusicState): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    try {
+      this.music?.setState(state);
+      const mix = musicMixForState(state);
+      const now = ctx.currentTime;
+      if (this.musicFilter) {
+        if (typeof this.musicFilter.frequency.setTargetAtTime === 'function') {
+          this.musicFilter.frequency.setTargetAtTime(mix.trackCutoff, now, 0.8);
+        } else {
+          this.musicFilter.frequency.value = mix.trackCutoff;
+        }
+      }
+      if (this.musicDynamics) {
+        if (typeof this.musicDynamics.gain.setTargetAtTime === 'function') {
+          this.musicDynamics.gain.setTargetAtTime(mix.trackGain, now, 0.8);
+        } else {
+          this.musicDynamics.gain.value = mix.trackGain;
+        }
+      }
+    } catch {
+      /* ignore */
     }
   }
 

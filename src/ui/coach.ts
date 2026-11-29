@@ -8,8 +8,8 @@ export class Coach {
   constructor(root: HTMLElement, onSkip: () => void) {
     root.insertAdjacentHTML(
       'beforeend',
-      `<div class="panel coach" role="status" aria-live="polite" hidden>
-        <div class="coach-head"><span class="coach-step"></span><button type="button" class="coach-skip" title="Turn the guide off">Skip guide</button></div>
+      `<div class="panel light coach" role="status" aria-live="polite" hidden>
+        <div class="coach-head"><span class="coach-step panel-heading"></span><button type="button" class="coach-skip" title="Turn the guide off">Skip guide</button></div>
         <div class="coach-text"></div>
       </div>`,
     );

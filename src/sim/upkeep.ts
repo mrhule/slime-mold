@@ -1,5 +1,5 @@
 import { buildingUpkeep } from './buildings';
-import { degree, removeCell } from './network';
+import { degree, killCell } from './network';
 import { edgeSlot, octile } from './grid';
 import { blooming } from './bloom';
 import { atWar } from './explore';
@@ -82,11 +82,8 @@ function starve(world: World, comp: Component): void {
     world.biomass[cell] = b;
     return;
   }
-  const moldId = world.owner[cell] as number;
-  world.events.push({ type: 'cellDied', cell, mold: moldId, by: 0 });
-  moldOf(world, moldId).stats.cellsDestroyed++;
   comp.starveCell = -1;
-  removeCell(world, cell);
+  killCell(world, cell, 0, false);
 }
 
 /** Once upkeep is covered again, a half-starved cell heals back to full. */

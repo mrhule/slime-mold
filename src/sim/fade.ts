@@ -1,6 +1,5 @@
-import { removeCellAndSplit } from './network';
+import { killCell } from './network';
 import { blooming } from './bloom';
-import { moldOf } from './world';
 import { TICK_DT } from './types';
 import type { CellIndex, World } from './types';
 
@@ -38,11 +37,5 @@ export function fadeStrays(world: World): void {
     if (b <= 0) dead.push(c);
     else world.biomass[c] = b;
   }
-  for (const c of dead) {
-    const moldId = world.owner[c] as number;
-    if (moldId === 0) continue;
-    world.events.push({ type: 'cellDied', cell: c, mold: moldId, by: 0 });
-    moldOf(world, moldId).stats.cellsDestroyed++;
-    removeCellAndSplit(world, c);
-  }
+  for (const c of dead) killCell(world, c);
 }

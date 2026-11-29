@@ -78,7 +78,7 @@ export class GameRenderer {
     this.fx.setSplatScale(style.quality[this.quality].splatScale);
     this.critters = new CritterLayer(sim);
     this.seasons = new SeasonLayer(sim);
-    this.world.addChild(bakeTerrain(sim), this.seasons.container, this.film.container, this.critters.container, this.food.container, this.veins.container, this.fx.flowContainer, this.buildings.container, this.fog.container, this.food.poolContainer, this.fx.container);
+    this.world.addChild(bakeTerrain(sim), this.seasons.container, this.film.container, this.critters.container, this.food.container, this.veins.container, this.fx.flowContainer, this.buildings.container, this.seasons.canopy, this.fog.container, this.food.poolContainer, this.fx.container);
     const core = sim.molds[0]?.core ?? 0;
     this.camera.zoom = 1.2;
     this.camera.centerOn((core % sim.width) * CELL, Math.floor(core / sim.width) * CELL);

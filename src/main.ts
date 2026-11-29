@@ -3,8 +3,9 @@ import { Application } from 'pixi.js';
 import { Director } from './audio/director';
 import { AudioEngine } from './audio/engine';
 import { CELL } from './render/units';
-import { INTRO_FADE_SECONDS, playClip, playIntroVideo } from './ui/intro-video';
+import { INTRO_FADE_SECONDS, playVideo } from './ui/intro-video';
 import { AGAIN_FILES, ROUND_SONG, STINGS, StingDirector } from './audio/stings';
+import { lineFor } from './ui/characters';
 import trackUrls from 'virtual:music-tracks';
 import { loadSettings, saveSettings } from './audio/settings';
 import type { Settings } from './audio/settings';
@@ -13,6 +14,7 @@ import { Run } from './game/run';
 import { visibleDeaths } from './game/frame-events';
 import { createStorage, safeLocalStorage } from './game/storage';
 import { Tutorial } from './game/tutorial';
+import { CoopHub } from './coop/hub';
 import { loadArt } from './render/art';
 import { GameRenderer } from './render/renderer';
 import { createRound, countBuildings, enqueue, knownFoodLeft, pendingAllocation, placePreview, readHud, roundOutcome, step, upgradeSpec } from './sim';
@@ -20,6 +22,7 @@ import { TICK_DT } from './sim';
 import type { BuildingType, Command, SimEvent } from './sim';
 import { BuildBar } from './ui/buildbar';
 import { Coach } from './ui/coach';
+import { CoopPanel } from './ui/coop-panel';
 import { DebugOverlay } from './ui/debug';
 import { Hud } from './ui/hud';
 import { InputController } from './ui/input';
@@ -43,25 +46,30 @@ async function main(): Promise<void> {
   const roundParam = Number(params.get('round'));
   const dev = import.meta.env.DEV;
 
+  const store = safeLocalStorage();
+  const detectedTouch = detectTouch();
+  // touch-first devices start on Low quality; a saved Quality choice still wins
+  let settings: Settings = loadSettings(store);
+  if (resolveTouch(settings.touchMode, detectedTouch)) settings = loadSettings(store, { quality: 'low' });
+  const touchOn = (): boolean => resolveTouch(settings.touchMode, detectedTouch);
+
   // debug parameters only exist in dev builds (T098)
   const run = new Run({
     runSeed: dev && seedParam !== null ? Number(seedParam) >>> 0 : freshSeed(),
     startRound: dev && Number.isFinite(roundParam) && roundParam >= 1 ? Math.floor(roundParam) : 1,
-    storage: createStorage(),
+    storage: createStorage(store),
     newSeed: freshSeed,
     // on a touch device the map takes the screen's shape rather than being cropped by it
     createWorld: (runSeed, roundNumber, seasonOffset) => {
-      const touch = resolveTouch(loadSettings(safeLocalStorage()).touchMode, detectTouch());
       const long = Math.max(window.innerWidth, window.innerHeight);
       const short = Math.max(1, Math.min(window.innerWidth, window.innerHeight));
-      return createRound({ runSeed, roundNumber, ...(seasonOffset ? { seasonOffset } : {}), ...(touch ? { aspect: long / short } : {}) });
+      return createRound({ runSeed, roundNumber, ...(seasonOffset ? { seasonOffset } : {}), ...(touchOn() ? { aspect: long / short } : {}) });
     },
   });
 
   const app = new Application();
   // touch devices draw one pixel per CSS pixel (never the phone's native density) to save battery and heat
-  const touchAtStart = resolveTouch(loadSettings(safeLocalStorage()).touchMode, detectTouch());
-  await app.init({ resizeTo: window, background: 0x14110f, antialias: true, preference: 'webgl', ...(touchAtStart ? { resolution: 1, autoDensity: false } : {}) });
+  await app.init({ resizeTo: window, background: 0x14110f, antialias: true, preference: 'webgl', ...(touchOn() ? { resolution: 1, autoDensity: false } : {}) });
   (document.getElementById('game') as HTMLElement).appendChild(app.canvas);
   const ui = document.getElementById('ui') as HTMLElement;
 
@@ -94,13 +102,8 @@ async function main(): Promise<void> {
     if (outcome !== 'playing') run.finishRound(outcome);
   });
 
-  // sound: settings are loaded once, changes apply at once and are saved; the engine starts on the
+  // sound: settings were loaded once above, changes apply at once and are saved; the engine starts on the
   // first click or key press (browser autoplay rules) and does nothing if audio is unavailable
-  const store = safeLocalStorage();
-  // touch-first devices start on Low quality; a saved Quality choice still wins
-  const detectedTouch = detectTouch();
-  let settings: Settings = loadSettings(store);
-  if (resolveTouch(settings.touchMode, detectedTouch)) settings = loadSettings(store, { quality: 'low' });
   const engine = new AudioEngine();
   engine.setTracks(trackUrls); // the files in public/music; none means the generated loop
   const director = new Director();
@@ -143,21 +146,28 @@ async function main(): Promise<void> {
     },
     run.world.balance.victoryControl,
   );
+  // co-op with the hero game: does nothing until someone hosts or joins a room
+  const coop = new CoopHub({ world: () => run.world, playerId: PLAYER, enqueue: send, notice: (text) => hud.toast(text, 4) });
+  const coopPanel = new CoopPanel(ui, coop, (x, y) => renderer.camera.worldToScreen(x, y));
+  const joinCode = params.get('join');
+  if (joinCode && /^[a-z0-9]{1,8}$/i.test(joinCode.trim())) void coop.join(joinCode).catch(() => coopPanel.render(true));
   // X is the spore burst key; it needs a second press to confirm, like the button
   document.addEventListener('keydown', (e) => {
     if (e.key.toLowerCase() === 'x' && !e.repeat && (run.state === 'playing' || (run.state === 'paused' && run.pauseReason !== 'menu'))) hud.pressBurst();
   });
+  const toggleMenu = (): void => (run.state === 'paused' && run.pauseReason === 'menu' ? run.closeMenu() : run.openMenu());
   const input = new InputController(app.canvas, renderer, () => run.world, send, {
     canAct: () => run.state === 'playing' || run.state === 'paused',
     togglePause: () => run.togglePause(),
     setSpeed: (s) => run.setSpeed(s),
-    escape: () => (run.state === 'paused' && run.pauseReason === 'menu' ? run.closeMenu() : run.openMenu()),
+    escape: toggleMenu,
+    onDemolishArmed: () => hud.toast('Long-press again to demolish (half back)', 3),
   });
   const touchBar = new TouchBar(ui, {
     onClearTargets: () => send({ type: 'clearTargets', mold: PLAYER }),
     onConfirmPlacement: () => input.confirmPlacement(),
     onCancelPlacement: () => input.cancelPlacement(),
-    onMenu: () => (run.state === 'paused' && run.pauseReason === 'menu' ? run.closeMenu() : run.openMenu()),
+    onMenu: toggleMenu,
     onHome: () => {
       const [x, y] = renderer.coreWorldPosition(run.world);
       renderer.camera.centerOn(x, y);
@@ -181,7 +191,7 @@ async function main(): Promise<void> {
         if (!tutorial.seen && run.world.roundNumber === 1) startTutorial();
       };
       if (dev && params.has('nointro')) begin();
-      else playIntroVideo(ui, `${import.meta.env.BASE_URL}video/part1_intro.mp4`, begin);
+      else playVideo(ui, `${import.meta.env.BASE_URL}video/part1_intro.mp4`, begin, { once: true, fadeSeconds: INTRO_FADE_SECONDS });
     },
     tutorial: () => {
       run.closeMenu();
@@ -210,7 +220,6 @@ async function main(): Promise<void> {
     ui.style.setProperty('--map-right', `${right}px`);
     ui.style.setProperty('--map-bottom', `${bottom}px`);
   };
-  const touchOn = (): boolean => resolveTouch(settings.touchMode, detectedTouch);
   // portrait on a touch device shows a rotate message and pauses; turning back resumes only that pause
   const portrait = typeof matchMedia === 'function' ? matchMedia('(orientation: portrait)') : null;
   let pausedByPortrait = false;
@@ -347,10 +356,11 @@ async function main(): Promise<void> {
 
     // hovering one of the player's store houses reveals everything it speeds up
     let inspect: number | null = null;
+    let nearBuilding: (typeof run.world.buildings)[number] | undefined;
     const under = input.placing || input.touchActive ? null : input.pointerCell;
     if (under !== null) {
       const w = run.world.width;
-      const nearBuilding = run.world.buildings.find(
+      nearBuilding = run.world.buildings.find(
         (b) => !b.destroyed && b.moldId === PLAYER && Math.abs((b.cell % w) - (under % w)) <= 2 && Math.abs(Math.floor(b.cell / w) - Math.floor(under / w)) <= 2,
       );
       const near = nearBuilding?.type === 'storehouse' || nearBuilding?.type === 'relay' ? nearBuilding : undefined;
@@ -373,10 +383,10 @@ async function main(): Promise<void> {
     }
 
     // hovering food says how much of it is left (food in the fog shows what was last seen)
-    if (under !== null && pointer && !input.demolishArmed) {
+    if (under !== null && pointer && !input.demolishArmed && !nearBuilding) {
       const sid = run.world.foodSourceId[under] as number;
       const src = sid >= 0 ? run.world.foodSources[sid] : undefined;
-      if (src && !src.depleted && !run.world.buildings.some((b) => !b.destroyed && b.moldId === PLAYER && Math.abs((b.cell % run.world.width) - (under % run.world.width)) <= 2 && Math.abs(Math.floor(b.cell / run.world.width) - Math.floor(under / run.world.width)) <= 2)) {
+      if (src && !src.depleted) {
         const name = FOOD_NAMES[src.type] ?? 'Food';
         if (run.world.balance.foodTypes[src.type].infinite) {
           buildBar.showHint(`${name}: never runs out`, pointer.x, pointer.y, true);
@@ -388,6 +398,8 @@ async function main(): Promise<void> {
     }
 
     renderer.update(run.world, dt, ghost, inspect);
+    coop.update(dt);
+    coopPanel.layout();
     const model = readHud(run.world, PLAYER);
     model.allocation = pendingAllocation(run.world, PLAYER); // show orders given while paused
     hud.update(model, { speed: run.speed, paused: run.state === 'paused' });
@@ -446,6 +458,11 @@ async function main(): Promise<void> {
     // reads one snapshot per rendered frame (so fast-forward cannot multiply cues)
     // a won round fades out whatever is playing (a sting, or the music), so the next round's song can start
     if (run.state === 'roundEnd' && lastState !== 'roundEnd' && run.outcome === 'victory' && settings.embellishments) engine.stopSting(1.2, true);
+    // and a character has the last word on the round
+    if (run.state === 'roundEnd' && lastState !== 'roundEnd' && run.outcome && settings.embellishments) {
+      const said = lineFor(run.outcome, Math.random() * 100);
+      hud.speak(said.character, said.text, 6);
+    }
     lastState = run.state;
     engine.setRunning(run.state === 'playing' && !document.hidden);
     // the round song is asked for once the engine is running again; it is retried for a couple of seconds if it could not start
@@ -463,13 +480,13 @@ async function main(): Promise<void> {
     const player = run.world.molds[PLAYER - 1];
     // spoken stings at the big turns of a round: the music eases down under them, and a narrator card shows
     const rivalCells = run.world.molds.filter((m) => m.id !== PLAYER && m.status === 'alive').map((m) => m.cellCount);
-    // the first time the molds touch in round 2 the game pauses for a video, which stands in for the rally and the last stand
-    if (run.state === 'playing' && run.roundNumber === 2 && contactClipRound !== 2 && (player?.frontCells.length ?? 0) > 0) {
+    // the first time the molds touch in round 2 the game pauses for a video, which stands in for the rally and the last stand (an embellishment: with them off, the intro is the only video)
+    if (settings.embellishments && run.state === 'playing' && run.roundNumber === 2 && contactClipRound !== 2 && (player?.frontCells.length ?? 0) > 0) {
       contactClipRound = 2;
       stingDirector.useContact(model.elapsedSeconds);
       engine.stopSting(0.4);
       run.pause('video');
-      playClip(ui, `${import.meta.env.BASE_URL}video/round_2_first_contact.mp4`, () => {
+      playVideo(ui, `${import.meta.env.BASE_URL}video/round_2_first_contact.mp4`, () => {
         if (run.state === 'paused' && run.pauseReason === 'video') run.resume();
       });
     }
@@ -486,10 +503,13 @@ async function main(): Promise<void> {
       void engine.playSting(stingUrl(stingId === 'again' ? (stingDirector.lastFile ?? def.file) : def.file), (seconds) => {
         hud.narrate(def.title, def.caption, seconds);
         if (def.announce) hud.announce(def.announce.heading, reason || def.announce.sub, 4);
+        const said = lineFor(stingId, Math.random() * 100);
+        hud.speak(said.character, said.text, Math.max(6, seconds));
       }).then((ok) => {
         if (!ok) stingDirector.release(stingId);
       });
     }
+    const deaths = visibleDeaths(run.world, frameEvents, PLAYER);
     if (player) {
       const requests = director.update({
         playerId: PLAYER,
@@ -498,14 +518,27 @@ async function main(): Promise<void> {
         playerGathered: player.stats.nutrientsGathered,
         runState: run.state,
         outcome: run.outcome,
-        visibleDeaths: visibleDeaths(run.world, frameEvents, PLAYER),
+        visibleDeaths: deaths,
         events: frameEvents,
+        enemyCells: rivalCells.reduce((a, b) => a + b, 0),
+        frontCells: player.frontCells.length,
+        season: run.world.season,
+        weather: run.world.weather.kind,
+        weatherIntensity: run.world.weather.intensity,
+        playerStockFull: model.stock.full,
+        playerComponents: new Set([...run.world.components.entries()].filter(([, c]) => c.moldId === PLAYER).map(([id]) => id)),
+        // only food the player can see, so a rival's meal in the fog makes no sound
+        visibleFoodIds: new Set(frameEvents.flatMap((e) => {
+          if (e.type !== 'foodDepleted') return [];
+          const f = run.world.foodSources.find((src) => src.id === e.foodSourceId);
+          return f && player.vision[f.y * run.world.width + f.x] === 2 ? [f.id] : [];
+        })),
       });
       for (const request of requests) engine.play(request);
+      engine.setMusicState(director.music);
     }
 
     // fights you can see: ink splats for each visible death (the screen itself no longer shakes)
-    const deaths = visibleDeaths(run.world, frameEvents, PLAYER);
     for (const d of deaths) {
       const dying = run.world.molds[d.mold - 1];
       if (dying) renderer.fx.addSplat(d.cell, run.world.width, dying.color, dying.pattern);

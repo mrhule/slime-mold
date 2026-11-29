@@ -1,7 +1,7 @@
 import { defaultBalance } from '../config/balance';
 import type { BalanceConfig } from '../config/balance';
 import { difficultyFor } from './difficulty';
-import { firstDropTick } from './drops';
+import { nextDropDelay } from './drops';
 import { updateVision } from './fog';
 import { generateMap, validateMap } from './mapgen';
 import type { GeneratedMap } from './mapgen';
@@ -11,8 +11,9 @@ import { seasonStatus } from './seasons';
 import { createWorld } from './world';
 import type { DifficultyProfile, World } from './types';
 
-export { collectorCover, fortressCover, canPlace, countBuildings, capOf, drainStoreHouses, placePreview, demolishBuilding, reachOf, upgradeSpec, recomputeFeed, recomputeSupply, storeCover, upgradeBuilding, veinCover, workingStoreHouses } from './buildings';
+export { buildingCover, canPlace, countBuildings, capOf, drainStoreHouses, placePreview, demolishBuilding, reachOf, upgradeSpec, recomputeFeed, recomputeSupply, upgradeBuilding, veinCover, workingStoreHouses } from './buildings';
 export { enqueue, pendingAllocation } from './commands';
+export { spendNutrients } from './coop';
 export { gooBoost, knownFoodLeft, poolFactories } from './food';
 export { burstStatus, blooming } from './bloom';
 export { stateHash } from './hash';
@@ -79,7 +80,7 @@ export function createRound(opts: CreateRoundOptions): World {
   });
   const jitter = world.rng.get('jitter');
   for (const m of world.molds) if (m.ai) m.aiNext = Math.floor(jitter.range(10, 30));
-  world.nextDropTick = firstDropTick(world, world.rng.get('drops'));
+  world.nextDropTick = nextDropDelay(world, world.rng.get('drops'), 0.6);
   updateVision(world);
   return world;
 }

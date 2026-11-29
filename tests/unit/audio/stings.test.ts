@@ -87,6 +87,38 @@ describe('StingDirector', () => {
     expect(run([0.5, 0.55, 0.6, 0.4])).toBe('stand');
   });
 
+  it('does not play the last stand during a longer comeback with a small skirmish dip, or while growing own cells', () => {
+    // 18-second comeback from 0.25 -> 0.42 with a brief slip to 0.385
+    const d = new StingDirector();
+    d.useContact(50);
+    const steps: [number, number][] = [
+      [100, 0.25],
+      [105, 0.32],
+      [110, 0.38],
+      [115, 0.42],
+      [118, 0.385],
+    ];
+    let last: string | null = null;
+    for (const [t, sh] of steps) {
+      last = d.update(snap({ seconds: t, playerCells: sh * 200, enemyCells: (1 - sh) * 200, frontCells: 4 }));
+    }
+    expect(last).toBeNull();
+
+    // growing own cells while another unengaged rival expands elsewhere and drops share
+    const d2 = new StingDirector();
+    d2.useContact(50);
+    d2.update(snap({ seconds: 100, playerCells: 100, enemyCells: 100, frontCells: 4 })); // 0.50
+    d2.update(snap({ seconds: 104, playerCells: 112, enemyCells: 88, frontCells: 4 })); // 0.56
+    expect(d2.update(snap({ seconds: 108, playerCells: 118, enemyCells: 132, frontCells: 4 }))).toBeNull(); // share 0.47, but cells grew!
+  });
+
+  it('plays rally instead of last stand on first contact while behind if the player is actively winning back ground', () => {
+    const d = new StingDirector();
+    d.update(snap({ seconds: 20, playerCells: 50, enemyCells: 150, frontCells: 0 })); // 0.25
+    d.update(snap({ seconds: 22, playerCells: 62, enemyCells: 138, frontCells: 0 })); // 0.31
+    expect(d.update(snap({ seconds: 24, playerCells: 72, enemyCells: 128, frontCells: 3 }))).toBe('rally'); // 0.36, climbing fast!
+  });
+
   it('plays no rally or last stand for a first contact that was used up by a video', () => {
     const d = new StingDirector();
     d.useContact(100);

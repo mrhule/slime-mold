@@ -123,37 +123,29 @@ export class Run {
   }
 
   /** `seasonOffset` carries the four-season year over from the round before; a new run starts in spring */
-  private load(runSeed: number, roundNumber: number, seasonOffset = 0): void {
+  private load(runSeed: number, roundNumber: number, seasonOffset = 0, state: RunState = 'playing'): void {
     this.runSeed = runSeed;
     this.roundNumber = roundNumber;
     this.world = this.opts.createWorld(runSeed, roundNumber, seasonOffset);
     this.worldVersion++;
     this.outcome = null;
     this.pauseReason = null;
-    this.state = 'playing';
+    this.state = state;
+    this.emit();
   }
 
   /** after a victory: a new, harder map. Only the time of year carries over. */
   nextRound(): void {
     if (this.state !== 'roundEnd' || this.outcome !== 'victory') return;
     this.load(this.runSeed, this.roundNumber + 1, nextSeasonOffset(this.world));
-    this.emit();
   }
 
   /** after a defeat (or from the menu): a fresh run from round 1 with a new seed */
   newRun(): void {
     this.load(this.opts.newSeed(), this.firstRound);
-    this.emit();
   }
 
   quitToTitle(): void {
-    this.runSeed = this.opts.newSeed();
-    this.roundNumber = this.firstRound;
-    this.world = this.opts.createWorld(this.runSeed, this.roundNumber);
-    this.worldVersion++;
-    this.outcome = null;
-    this.pauseReason = null;
-    this.state = 'title';
-    this.emit();
+    this.load(this.opts.newSeed(), this.firstRound, 0, 'title');
   }
 }

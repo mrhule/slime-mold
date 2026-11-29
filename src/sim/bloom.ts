@@ -1,11 +1,11 @@
-import { capOf, storeStock } from './buildings';
+import { capOf, storedNutrients } from './buildings';
 import { engulfFood } from './food';
-import { neighbor } from './grid';
+import { isWalkable, neighbor } from './grid';
 import { addCell } from './network';
 import { hash2 } from './noise';
 import { mapControl } from './round';
 import { moldOf } from './world';
-import { TICK_DT, Terrain } from './types';
+import { TICK_DT } from './types';
 import type { CellIndex, MoldId, World } from './types';
 
 /** the four straight directions in grid.ts's order (E, S, W, N) */
@@ -27,11 +27,9 @@ export function burstStatus(world: Readonly<World>, moldId: MoldId): { state: Bu
   if (blooming(world, moldId)) return { state: 'blooming', unlockIn: 0, secondsLeft: Math.max(0, (mold.bloomUntil - world.tick) * TICK_DT) };
   if (mold.burstUsed) return { state: 'used', unlockIn: 0, secondsLeft: 0 };
   if (elapsed < b.minSeconds) return { state: 'locked', unlockIn: b.minSeconds - elapsed, secondsLeft: 0 };
-  if (storeStock(world, moldId) < b.cost) return { state: 'poor', unlockIn: 0, secondsLeft: 0 };
+  if (storedNutrients(world, moldId) < b.cost) return { state: 'poor', unlockIn: 0, secondsLeft: 0 };
   return { state: 'ready', unlockIn: 0, secondsLeft: 0 };
 }
-
-const walkable = (world: Readonly<World>, cell: CellIndex): boolean => world.terrain[cell] === Terrain.Open || world.terrain[cell] === Terrain.Rough;
 
 /** pick spots for the seeds: open, empty, away from food and anyone's veins, and spread out */
 function seedSpots(world: Readonly<World>, moldId: MoldId): CellIndex[] {
@@ -42,7 +40,7 @@ function seedSpots(world: Readonly<World>, moldId: MoldId): CellIndex[] {
   const chosen: CellIndex[] = [];
   for (let attempt = 0; attempt < 6000 && chosen.length < seeds; attempt++) {
     const cell = Math.floor(hash2(attempt, world.tick, world.seed + 991) * total);
-    if (!walkable(world, cell) || (world.foodSourceId[cell] as number) >= 0) continue;
+    if (!isWalkable(world.terrain, cell) || (world.foodSourceId[cell] as number) >= 0) continue;
     const x = cell % w;
     const y = Math.floor(cell / w);
     if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2) continue;
@@ -113,7 +111,7 @@ export function tickBloom(world: World): void {
       if (world.owner[c] !== mold.id) continue;
       for (const k of STRAIGHT) {
         const n = neighbor(w, h, c, k);
-        if (n < 0 || (world.owner[n] as number) !== 0 || !walkable(world, n) || claims.has(n)) continue;
+        if (n < 0 || (world.owner[n] as number) !== 0 || !isWalkable(world.terrain, n) || claims.has(n)) continue;
         if (hash2(c * 8 + k, world.tick, world.seed + 7) < b.spreadChance) claims.set(n, c);
       }
     }

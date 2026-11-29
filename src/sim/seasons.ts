@@ -1,7 +1,6 @@
 import type { Season, Weather } from '../config/balance';
-import { removeCellAndSplit } from './network';
+import { killCell } from './network';
 import { neighbor } from './grid';
-import { moldOf } from './world';
 import { TICK_DT } from './types';
 import type { ClimateEffects, World } from './types';
 
@@ -21,13 +20,25 @@ export function nextSeasonOffset(world: Readonly<World>): number {
   return (world.seasonOffset + world.tick * TICK_DT) % year;
 }
 
-const multiply = (a: ClimateEffects, b: ClimateEffects): ClimateEffects => ({
-  growth: a.growth * b.growth,
-  upkeep: a.upkeep * b.upkeep,
-  collector: a.collector * b.collector,
-  pool: a.pool * b.pool,
-  vision: a.vision * b.vision,
-});
+/** a season's effects times a spell of weather's, with the weather's effect scaled by how strong it is (0 = none, 1 = in full) */
+const combine = (season: ClimateEffects, weather: ClimateEffects, strength: number): ClimateEffects => {
+  const scale = (v: number): number => 1 + (v - 1) * strength;
+  return {
+    growth: season.growth * scale(weather.growth),
+    upkeep: season.upkeep * scale(weather.upkeep),
+    collector: season.collector * scale(weather.collector),
+    pool: season.pool * scale(weather.pool),
+    vision: season.vision * scale(weather.vision),
+  };
+};
+
+/** how strong the weather is now: its peak, shaped so a spell eases in, swells in the middle and eases off */
+export function weatherStrength(world: Readonly<World>): number {
+  const { startTick, untilTick, peak } = world.weather;
+  const edge = world.balance.seasons.strength.edge;
+  const progress = Math.min(1, Math.max(0, (world.tick - startTick) / Math.max(1, untilTick - startTick)));
+  return peak * (edge + (1 - edge) * (4 * progress * (1 - progress)));
+}
 
 /** pick the next spell of weather for a season, by weight */
 function rollWeather(world: World, season: Season): Weather {
@@ -57,12 +68,15 @@ export function tickSeasons(world: World): void {
   }
   if (reroll) {
     const kind = rollWeather(world, world.season);
-    const seconds = world.rng.get('weather').range(cfg.spellSeconds.min, cfg.spellSeconds.max);
+    const rng = world.rng.get('weather');
+    const seconds = rng.range(cfg.spellSeconds.min, cfg.spellSeconds.max);
+    const peak = rng.range(cfg.strength.min, cfg.strength.max);
     const changed = kind !== world.weather.kind || world.weather.untilTick === 0;
-    world.weather = { kind, untilTick: world.tick + Math.max(1, Math.round(seconds / TICK_DT)) };
+    world.weather = { kind, untilTick: world.tick + Math.max(1, Math.round(seconds / TICK_DT)), startTick: world.tick, peak, intensity: 0 };
     if (changed) world.events.push({ type: 'weatherChanged', weather: kind });
   }
-  world.climate = multiply(cfg.effects[world.season], cfg.weatherEffects[world.weather.kind]);
+  world.weather.intensity = world.weather.kind === 'clear' ? 0 : weatherStrength(world);
+  world.climate = combine(cfg.effects[world.season], cfg.weatherEffects[world.weather.kind], world.weather.intensity);
   if (world.weather.kind === 'storm') strike(world);
 }
 
@@ -73,7 +87,8 @@ export function tickSeasons(world: World): void {
 function strike(world: World): void {
   const cfg = world.balance.seasons.lightning;
   const rng = world.rng.get('storm');
-  if (!rng.chance(TICK_DT / cfg.every)) return;
+  // a stronger storm strikes more often
+  if (!rng.chance((TICK_DT / cfg.every) * (0.3 + 1.4 * world.weather.intensity))) return;
   const owned: number[] = [];
   if (rng.chance(cfg.onMoldChance)) {
     for (const comp of world.components.values()) for (const c of comp.cells) owned.push(c);
@@ -101,8 +116,6 @@ function strike(world: World): void {
       world.biomass[c] = left;
       continue;
     }
-    world.events.push({ type: 'cellDied', cell: c, mold: ownerId, by: 0 });
-    moldOf(world, ownerId).stats.cellsDestroyed++;
-    removeCellAndSplit(world, c);
+    killCell(world, c);
   }
 }
