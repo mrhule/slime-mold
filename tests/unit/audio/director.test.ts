@@ -140,3 +140,140 @@ describe('director: evolving, upgrading, demolishing and dying back', () => {
     expect(cues(d, snap({ nowMs: 5000, visibleDeaths: [{ own: false, byEnemy: false }] }))).not.toContain('wither');
   });
 });
+
+describe('director: new game event cues', () => {
+  const ev = (e: SimEvent, extra: Partial<DirectorSnapshot> = {}): DirectorSnapshot => snap({ events: [e], ...extra });
+
+  it('plays rivalEliminated for rivals only and orphan for the player only', () => {
+    const d = new Director();
+    d.update(snap());
+    expect(cues(d, ev({ type: 'moldEliminated', mold: 2 }))).toContain('rivalEliminated');
+    expect(cues(d, ev({ type: 'moldEliminated', mold: 1 }))).not.toContain('rivalEliminated');
+    expect(cues(d, ev({ type: 'pieceOrphaned', mold: 1, componentId: 4 }))).toContain('orphan');
+    expect(cues(d, ev({ type: 'pieceOrphaned', mold: 2, componentId: 5 }))).not.toContain('orphan');
+  });
+
+  it('plays season and weather cues with strength reflecting severity, skipping initial clear setup', () => {
+    const d = new Director();
+    // initial clear weather on baseline frame is quiet
+    expect(cues(d, ev({ type: 'weatherChanged', weather: 'clear' }))).not.toContain('weather');
+
+    const summer = d.update(ev({ type: 'seasonChanged', season: 'summer' })).find((r) => r.cue === 'season')!;
+    const winter = d.update(ev({ type: 'seasonChanged', season: 'winter' })).find((r) => r.cue === 'season')!;
+    expect(summer.strength).toBeGreaterThan(winter.strength);
+
+    const clear = d.update(ev({ type: 'weatherChanged', weather: 'clear' })).find((r) => r.cue === 'weather')!;
+    const storm = d.update(ev({ type: 'weatherChanged', weather: 'storm' })).find((r) => r.cue === 'weather')!;
+    expect(storm.strength).toBeGreaterThan(clear.strength);
+  });
+
+  it('filters storeFull, capLost and foodDepleted by player ownership and fog visibility', () => {
+    const d = new Director();
+    d.update(snap());
+    const mine = new Set([10]);
+    const visibleFood = new Set([7]);
+
+    expect(cues(d, ev({ type: 'storeFull', componentId: 10 }, { playerComponents: mine }))).toContain('storeFull');
+    expect(cues(d, ev({ type: 'storeFull', componentId: 99 }, { playerComponents: mine }))).not.toContain('storeFull');
+    // without playerComponents, rival storeFull does not leak
+    expect(cues(d, ev({ type: 'storeFull', componentId: 99 }))).not.toContain('storeFull');
+    // optional rising edge via playerStockFull
+    expect(cues(d, snap({ playerStockFull: true }))).toContain('storeFull');
+    expect(cues(d, snap({ playerStockFull: true }))).not.toContain('storeFull');
+
+    expect(cues(d, ev({ type: 'capLost', componentId: 10, amount: 20 }, { playerComponents: mine }))).toContain('capLost');
+    expect(cues(d, ev({ type: 'capLost', componentId: 99, amount: 20 }, { playerComponents: mine }))).not.toContain('capLost');
+
+    expect(cues(d, ev({ type: 'foodDepleted', foodSourceId: 7 }, { visibleFoodIds: visibleFood }))).toContain('foodDepleted');
+    expect(cues(d, ev({ type: 'foodDepleted', foodSourceId: 8 }, { visibleFoodIds: visibleFood }))).not.toContain('foodDepleted');
+    expect(cues(d, ev({ type: 'foodDepleted', foodSourceId: 7 }))).not.toContain('foodDepleted');
+  });
+});
+
+describe('director: reactive music state', () => {
+  it('raises intensity and pulse on rival contact, and adds combat layer during active fights', () => {
+    const d = new Director();
+    d.update(snap({ nowMs: 0, playerCells: 80, enemyCells: 80, frontCells: 0 }));
+    const calm = { ...d.music, layers: { ...d.music.layers } };
+    expect(calm.mood).toBe('calm');
+    expect(calm.layers.pulse).toBe(0);
+    expect(calm.layers.combat).toBe(0);
+
+    // contact with rivals (no deaths yet)
+    d.update(snap({ nowMs: 3000, playerCells: 80, enemyCells: 80, frontCells: 6 }));
+    const contact = { ...d.music, layers: { ...d.music.layers } };
+    expect(contact.mood).toBe('contact');
+    expect(contact.intensity).toBeGreaterThan(calm.intensity);
+    expect(contact.layers.pulse).toBeGreaterThan(0.3);
+
+    // active fight
+    const deaths = Array.from({ length: 6 }, (_, i) => ({ own: i % 2 === 0, byEnemy: true }));
+    d.update(snap({ nowMs: 6000, playerCells: 80, enemyCells: 80, frontCells: 10, visibleDeaths: deaths }));
+    const battle = d.music;
+    expect(battle.mood).toBe('battle');
+    expect(battle.intensity).toBeGreaterThan(contact.intensity);
+    expect(battle.layers.combat).toBeGreaterThan(0.4);
+  });
+
+  it('enters losing/lastStand when collapsing, but switches to comeback and NEVER Last Stand when winning back ground', () => {
+    const d = new Director();
+    d.update(snap({ nowMs: 0, playerCells: 100, enemyCells: 100, frontCells: 5 }));
+    // collapsing badly: loses half its cells and share drops to 0.25
+    d.update(snap({ nowMs: 4000, playerCells: 40, enemyCells: 120, frontCells: 5, visibleDeaths: [{ own: true, byEnemy: true }, { own: true, byEnemy: true }] }));
+    expect(d.music.mood).toBe('lastStand');
+    expect(d.music.winningBackGround).toBe(false);
+    expect(d.music.layers.tension).toBeGreaterThan(0.5);
+
+    // now the player turns the tide and starts winning back ground (still behind at 33% share!)
+    d.update(snap({ nowMs: 9000, playerCells: 55, enemyCells: 110, frontCells: 6, visibleDeaths: [{ own: false, byEnemy: true }, { own: false, byEnemy: true }] }));
+    d.update(snap({ nowMs: 14_500, playerCells: 68, enemyCells: 102, frontCells: 6, visibleDeaths: [{ own: false, byEnemy: true }] }));
+    expect(d.music.winningBackGround).toBe(true);
+    expect(d.music.mood).not.toBe('lastStand');
+    expect(d.music.mood).toBe('comeback');
+    expect(d.music.layers.triumph).toBeGreaterThan(0.4);
+    expect(d.music.layers.tension).toBeLessThan(0.4);
+  });
+
+  it('does not treat growing own cells as losing ground when an unengaged rival booms elsewhere', () => {
+    const d = new Director();
+    d.update(snap({ nowMs: 0, playerCells: 60, enemyCells: 60, frontCells: 4 }));
+    d.update(snap({ nowMs: 4000, playerCells: 72, enemyCells: 150, frontCells: 4 }));
+    expect(d.music.mood).not.toBe('lastStand');
+    expect(d.music.mood).not.toBe('losing');
+  });
+
+  it('reacts to season and weather changes via snapshot fields and sim events', () => {
+    const d = new Director();
+    d.update(snap({ nowMs: 0, season: 'summer', weather: 'clear', weatherIntensity: 0 }));
+    const clearSummer = { ...d.music, layers: { ...d.music.layers } };
+    expect(clearSummer.season).toBe('summer');
+    expect(clearSummer.layers.weather).toBe(0);
+
+    // storm hits via event
+    d.update(snap({ nowMs: 4000, events: [{ type: 'weatherChanged', weather: 'storm' }], weatherIntensity: 0.9 }));
+    expect(d.music.weather).toBe('storm');
+    expect(d.music.layers.weather).toBeGreaterThan(0.6);
+    expect(d.music.intensity).toBeGreaterThan(clearSummer.intensity);
+    expect(d.music.layers.tension).toBeGreaterThan(clearSummer.layers.tension);
+
+    // winter blizzard
+    d.update(snap({ nowMs: 9000, events: [{ type: 'seasonChanged', season: 'winter' }, { type: 'weatherChanged', weather: 'blizzard' }], weatherIntensity: 1 }));
+    expect(d.music.season).toBe('winter');
+    expect(d.music.weather).toBe('blizzard');
+    expect(d.music.layers.weather).toBeGreaterThan(0.8);
+    expect(d.music.layers.melody).toBeLessThan(clearSummer.layers.melody);
+  });
+
+  it('shifts to victory and defeat moods on round end and resets cleanly on rebase', () => {
+    const d = new Director();
+    d.update(snap({ nowMs: 0, runState: 'playing', playerCells: 50 }));
+    d.update(snap({ nowMs: 4000, runState: 'roundEnd', outcome: 'victory', playerCells: 120 }));
+    expect(d.music.mood).toBe('victory');
+    expect(d.music.layers.triumph).toBeGreaterThan(0.6);
+
+    d.rebase();
+    d.update(snap({ nowMs: 5000, runState: 'playing', playerCells: 10 }));
+    expect(d.music.mood).toBe('calm');
+    expect(d.music.layers.combat).toBe(0);
+  });
+});
