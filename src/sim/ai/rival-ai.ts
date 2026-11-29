@@ -16,6 +16,12 @@ const POOL_VALUE = 150;
 const FORTRESS_REACH = 10;
 /** food worth a harvester: roughly bread crumb size and up */
 const HARVEST_WORTH = 100;
+/** a collector is worth building while it nets at least this much per second after upkeep, in the current climate */
+const COLLECTOR_PAY = 0.3;
+/** a collector goes this close (as the crow flies) to one of its own factories, which it powers */
+const COLLECTOR_NEAR = 6;
+/** growth this slow (winter, frost) means fewer targets at once */
+const SLOW_GROWTH = 0.85;
 
 interface Candidate {
   cell: CellIndex;
@@ -29,7 +35,9 @@ interface Candidate {
  * reserve means it builds sooner). Same command, costs, and limits as the player (FR-019).
  */
 function planBuild(view: MoldView, state: AiState): Command | null {
-  const reserve = state.buildReserve ?? 100;
+  const climate = view.climate.effects;
+  // dearer upkeep (winter) means keeping more back before building
+  const reserve = (state.buildReserve ?? 100) * Math.max(1, climate.upkeep);
   const rich = view.richestPool();
   const me = view.self.id;
   const own = view.ownCells();
@@ -96,6 +104,41 @@ function planBuild(view: MoldView, state: AiState): Command | null {
     }
   }
 
+  // a held goo pool: a harvester beside it multiplies what its cells pay, for good (pools never run out)
+  if (affords('harvester', 0.5)) {
+    for (const pool of view.knownPools()) {
+      if (pool.owned === 0) continue;
+      // only once the pool pays at all: some held cell on a piece with a store house
+      let paying = false;
+      for (let y = 0; y < pool.h && !paying; y++) {
+        for (let x = 0; x < pool.w; x++) {
+          const piece = view.pieceOf(pool.cell + y * w + x);
+          if (view.self.components.some((c) => c.id === piece && c.storeHouses > 0)) paying = true;
+        }
+      }
+      if (!paying) continue;
+      const px = pool.cell % w;
+      const py = Math.floor(pool.cell / w);
+      for (let y = Math.max(0, py - 1); y <= Math.min(view.height - 1, py + pool.h); y++) {
+        for (let x = Math.max(0, px - 1); x <= Math.min(w - 1, px + pool.w); x++) {
+          const c = y * w + x;
+          if (view.canBuild('harvester', c)) return place('harvester', c);
+        }
+      }
+    }
+  }
+
+  // the sun pays: a collector next to a factory, while its pay after upkeep is good in this climate
+  const collectorPay = view.rules.collectorIncome * climate.collector - view.rules.collectorUpkeep * climate.upkeep;
+  if (collectorPay >= COLLECTOR_PAY && affords('collector', 0.5)) {
+    for (const f of view.ownFactories()) {
+      for (let i = 0; i < Math.min(own.length, BUILD_TRIES * 4); i++) {
+        const c = own[i] as CellIndex;
+        if (octile(w, c, f.cell) <= COLLECTOR_NEAR && view.canBuild('collector', c)) return place('collector', c);
+      }
+    }
+  }
+
   // a goo pool held on a piece with no store house pays nothing: build a store house on that piece
   if (affords('storehouse', 0.5)) {
     const waiting = new Set(view.self.components.filter((c) => !c.orphaned && c.storeHouses === 0).map((c) => c.id));
@@ -134,6 +177,7 @@ export function think(view: MoldView, state: AiState, rng: Rng, maxCommands: num
   const commands: Command[] = [];
   if (view.self.cellCount === 0) return commands;
   const aggression = state.aggression;
+  const climate = view.climate.effects;
 
   // growth/fight allocation from the fronts it can see
   let want = 0;
@@ -159,7 +203,7 @@ export function think(view: MoldView, state: AiState, rng: Rng, maxCommands: num
   // goo pools are terrain every mold knows about; worth growing to, and worth more the less of one is held
   for (const p of view.knownPools()) {
     if (p.owned >= p.cells) continue;
-    candidates.push({ cell: p.cell, kind: 'food', score: score(p.cell, POOL_VALUE * (1 - p.owned / p.cells)) });
+    candidates.push({ cell: p.cell, kind: 'food', score: score(p.cell, POOL_VALUE * climate.pool * (1 - p.owned / p.cells)) });
   }
   for (const d of view.dropWarnings()) {
     const from = view.nearestOwn(d.cell);
@@ -177,7 +221,9 @@ export function think(view: MoldView, state: AiState, rng: Rng, maxCommands: num
     const bio = view.biomassAt(cell) ?? 1;
     candidates.push({ cell, kind: 'attack', score: score(cell, 120 * aggression * (1.3 - bio)) });
   }
-  for (let i = 0; i < EXPLORE_SAMPLES; i++) {
+  // poor vision (a blizzard): explore less, since it reveals little
+  const exploreSamples = Math.round(EXPLORE_SAMPLES * Math.min(1, climate.vision));
+  for (let i = 0; i < exploreSamples; i++) {
     const cell = (1 + rng.int(h - 2)) * w + 1 + rng.int(w - 2);
     if ((view.terrain[cell] as number) >= 2) continue;
     const v = view.visibility(cell);
@@ -187,8 +233,11 @@ export function think(view: MoldView, state: AiState, rng: Rng, maxCommands: num
 
   // pick a few well-separated targets; with all slots full, replace at most one, and only for a good one
   const taken: CellIndex[] = view.self.targets.map((t) => t.cell);
-  const free = Math.max(0, 3 - view.self.targets.length);
-  const slots = free > 0 ? Math.min(free, 2) : 1;
+  // slow growth (winter): hold fewer targets at once, so the veins it does grow arrive
+  const maxTargets = climate.growth < SLOW_GROWTH ? 2 : 3;
+  const free = Math.max(0, maxTargets - view.self.targets.length);
+  // replacing only works at the sim's cap of 3 (it drops the oldest); below it a new target would just add one
+  const slots = free > 0 ? Math.min(free, 2) : view.self.targets.length >= 3 ? 1 : 0;
   const picks: Candidate[] = [];
   for (const c of candidates) {
     if (picks.length >= slots) break;

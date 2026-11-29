@@ -349,7 +349,9 @@ export interface MoldView {
   /** goo pools are terrain, known to every mold in the fog like obstacles: the top-left cell and the cells the mold holds of each */
   knownPools(): { cell: CellIndex; w: number; h: number; cells: number; owned: number }[];
   /** public rules the AI plans with */
-  rules: { storeHousesPerPiece: number; /** feed at the end of a supply's reach: cells at or below it are out of reach */ feedTrickle: number; factoryMaxLevel: number; factoryUpgradeCost: number[] };
+  rules: { storeHousesPerPiece: number; /** feed at the end of a supply's reach: cells at or below it are out of reach */ feedTrickle: number; factoryMaxLevel: number; factoryUpgradeCost: number[]; /** a collector's base pay and upkeep per second, before the climate */ collectorIncome: number; collectorUpkeep: number };
+  /** the season, the weather and what they do to the economy: public knowledge, the same for every mold */
+  climate: { season: Season; weather: Weather; effects: ClimateEffects };
   /** id of the mold's own piece holding this cell, or -1 */
   pieceOf(cell: CellIndex): number;
   ownerAt(cell: CellIndex): MoldId | 0;
